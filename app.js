@@ -1,5 +1,5 @@
 // VocaScribe 版本号
-const VOCASCRIBE_VERSION = '1015';
+const VOCASCRIBE_VERSION = '1016';
 const THEME_STORAGE_KEY = 'vocaScribeTheme';
 let draggingElement = null;
 
@@ -194,16 +194,13 @@ function formatProducerLink(name, entryName, lj) {
     if (!trimmedName) return '';
     const trimmedEntry = (entryName || '').trim();
     if (lj) {
-        return trimmedEntry ? `[[${trimmedEntry}|{{lj|${trimmedName}}}]]` : `{{lj|[[${trimmedName}]]}}`;
+        return trimmedEntry ? `[[${trimmedEntry}|${applyLjTemplate(trimmedName, true)}]]` : applyLjTemplate(`[[${trimmedName}]]`, true);
     }
     return trimmedEntry ? `[[${trimmedEntry}|${trimmedName}]]` : `[[${trimmedName}]]`;
 }
 
 function joinChineseNameList(items) {
-    const list = (items || []).filter(Boolean);
-    if (list.length <= 1) return list.join('');
-    if (list.length === 2) return `${list[0]}和${list[1]}`;
-    return `${list.slice(0, -1).join('、')}和${list[list.length - 1]}`;
+    return (items || []).filter(Boolean).join('、');
 }
 
 function splitVocalistNames(name) {
@@ -279,7 +276,7 @@ function formatVocalistNamesDisplay(vocalistData) {
         splitVocalistNames(vocalist.name).forEach(name => {
             const link = formatVocalistLinkMarkup(name, vocalist.engine);
             const allowLj = vocalist.lj && !getVocalistPreset(vocalist.name);
-            tokens.push(allowLj ? `{{lj|${link}}}` : link);
+            tokens.push(allowLj ? applyLjTemplate(link, true) : link);
         });
     });
     return joinChineseNameList(tokens);
@@ -292,7 +289,7 @@ function formatVocalistNamesSongboxDisplay(vocalistData) {
         splitVocalistNames(vocalist.name).forEach(name => {
             const link = formatVocalistBaseLinkMarkup(name, vocalist.engine);
             const allowLj = vocalist.lj && !getVocalistPreset(vocalist.name);
-            tokens.push(allowLj ? `{{lj|${link}}}` : link);
+            tokens.push(allowLj ? applyLjTemplate(link, true) : link);
         });
     });
     return joinChineseNameList(tokens);
@@ -304,7 +301,7 @@ function formatVocalistNamesPlain(vocalistData) {
         splitVocalistNames(vocalist.name).forEach(name => {
             const displayName = getVocalistBaseDisplayTokenName(name, vocalist.engine);
             const allowLj = vocalist.lj && !getVocalistPreset(vocalist.name);
-            tokens.push(allowLj ? `{{lj|${displayName}}}` : displayName);
+            tokens.push(allowLj ? applyLjTemplate(displayName, true) : displayName);
         });
     });
     return joinChineseNameList(tokens);
@@ -342,11 +339,13 @@ function addProducerItem(producer = {}) {
             <span>日文文本</span>
         </label>
         <button type="button" class="btn-remove" onclick="removeProducerItem(${itemId})">×</button>
+        <input type="text" class="producer-raw-markup" placeholder="原始 wikitext（可选，替代上方生成的链接）" data-field="producerRawMarkup">
     `;
     list.appendChild(item);
     item.querySelector('[data-field="producerName"]').value = producer.name || '';
     item.querySelector('[data-field="producerEntryName"]').value = producer.entryName || '';
     item.querySelector('[data-field="producerLj"]').checked = producer.lj !== undefined ? !!producer.lj : true;
+    item.querySelector('[data-field="producerRawMarkup"]').value = producer.rawMarkup || '';
 }
 
 function removeProducerItem(itemId) {
@@ -361,9 +360,67 @@ function getProducerData() {
         const name = item.querySelector('[data-field="producerName"]')?.value.trim() || '';
         const entryName = item.querySelector('[data-field="producerEntryName"]')?.value.trim() || '';
         const lj = item.querySelector('[data-field="producerLj"]')?.checked || false;
-        producers.push({ name, entryName, lj });
+        const rawMarkup = item.querySelector('[data-field="producerRawMarkup"]')?.value.trim() || '';
+        producers.push({ name, entryName, lj, rawMarkup });
     });
     return producers;
+}
+
+const EXTRA_SECTION_TITLE_PRESETS = [
+    { title: '背景', position: 'afterLead' },
+    { title: '创作背景', position: 'afterLead' },
+    { title: '歌曲背景', position: 'afterLead' },
+    { title: '歌曲解说', position: 'afterSong' },
+    { title: '相关成就', position: 'afterSong' },
+    { title: '收录游戏', position: 'afterSong' },
+    { title: '获奖记录', position: 'afterSong' },
+    { title: '歌曲剧情', position: 'afterLyrics' },
+    { title: '剧情简介', position: 'afterLyrics' },
+    { title: '剧情解释', position: 'afterLyrics' },
+    { title: '登场人物', position: 'afterLyrics' },
+    { title: '二次创作', position: 'afterLyrics' },
+    { title: '翻唱版本', position: 'afterLyrics' },
+    { title: '衍生作品', position: 'afterLyrics' },
+    { title: '小说', position: 'afterLyrics' },
+    { title: '漫画', position: 'afterLyrics' },
+    { title: '出版信息', position: 'afterLyrics' },
+    { title: '评价', position: 'afterLyrics' },
+    { title: '相关视频', position: 'afterLyrics' },
+    { title: '相关条目', position: 'afterReferences' },
+    { title: '外部链接', position: 'afterReferences' }
+];
+
+const EXTRA_SECTION_POSITION_OPTIONS = [
+    { value: 'afterSong', label: '歌曲后、歌词前（默认）' },
+    { value: 'afterLead', label: '导语后、歌曲前' },
+    { value: 'beforeLead', label: 'Songbox 后、投稿文/简介前' },
+    { value: 'afterLyrics', label: '歌词后、注释与外部链接前' },
+    { value: 'afterReferences', label: '注释与外部链接后、模板前' },
+    { value: 'afterTemplates', label: '页尾模板后、分类前' }
+];
+
+function handleExtraSectionTitlePresetChange(select) {
+    const item = select.closest('.extra-section-item');
+    if (!item) return;
+    const titleInput = item.querySelector('[data-field="sectionTitle"]');
+    const positionSelect = item.querySelector('[data-field="sectionPosition"]');
+    const preset = EXTRA_SECTION_TITLE_PRESETS.find(entry => entry.title === select.value);
+    if (preset) {
+        if (titleInput) {
+            titleInput.value = preset.title;
+            titleInput.style.display = 'none';
+        }
+        if (positionSelect) positionSelect.value = preset.position;
+    } else {
+        if (titleInput) {
+            const currentTitle = titleInput.value.trim();
+            if (EXTRA_SECTION_TITLE_PRESETS.some(entry => entry.title === currentTitle)) {
+                titleInput.value = '';
+            }
+            titleInput.style.display = '';
+            titleInput.focus();
+        }
+    }
 }
 
 function initExtraSectionsList() {
@@ -374,29 +431,50 @@ function initExtraSectionsList() {
 function addExtraSectionItem(section = {}) {
     const list = document.getElementById('extraSectionsList');
     if (!list) return;
+    const isNewItem = arguments.length === 0;
     const itemId = extraSectionItemId++;
     const item = document.createElement('div');
     item.className = 'extra-section-item';
     item.draggable = true;
     item.dataset.itemId = itemId;
+    const presetOptions = [
+        '<option value="__custom__">自定义标题</option>',
+        ...EXTRA_SECTION_TITLE_PRESETS.map(entry => `<option value="${entry.title}">${entry.title}</option>`)
+    ].join('');
+    const positionOptions = EXTRA_SECTION_POSITION_OPTIONS
+        .map(entry => `<option value="${entry.value}">${entry.label}</option>`)
+        .join('');
     item.innerHTML = `
         <div class="extra-section-header">
             <span class="drag-handle">☰</span>
-            <input type="text" class="extra-section-title" placeholder="章节标题（如：相关成就）" data-field="sectionTitle">
+            <select class="extra-section-title-preset" data-field="sectionTitlePreset" onchange="handleExtraSectionTitlePresetChange(this)">
+                ${presetOptions}
+            </select>
             <select class="extra-section-position" data-field="sectionPosition">
-                <option value="afterSong">歌曲后、歌词前（默认）</option>
-                <option value="afterLead">导语后、歌曲前</option>
-                <option value="afterLyrics">歌词后、注释与外部链接前</option>
-                <option value="afterReferences">注释与外部链接后</option>
+                ${positionOptions}
             </select>
             <button type="button" class="btn-remove" onclick="removeExtraSectionItem(${itemId})">×</button>
         </div>
+        <input type="text" class="extra-section-title" placeholder="自定义章节标题" data-field="sectionTitle">
         <textarea class="extra-section-content" rows="4" placeholder="章节内容（支持任意 wikitext）" data-field="sectionContent"></textarea>
     `;
     list.appendChild(item);
-    item.querySelector('[data-field="sectionTitle"]').value = section.title || '';
+    const titleInput = item.querySelector('[data-field="sectionTitle"]');
+    const presetSelect = item.querySelector('[data-field="sectionTitlePreset"]');
+    const positionSelect = item.querySelector('[data-field="sectionPosition"]');
+    const initialTitle = section.title || (isNewItem ? '创作背景' : '');
+    const matchingPreset = EXTRA_SECTION_TITLE_PRESETS.find(entry => entry.title === initialTitle);
+    titleInput.value = initialTitle;
     item.querySelector('[data-field="sectionContent"]').value = section.content || '';
-    item.querySelector('[data-field="sectionPosition"]').value = section.position || 'afterSong';
+    if (matchingPreset) {
+        presetSelect.value = matchingPreset.title;
+        titleInput.style.display = 'none';
+        positionSelect.value = section.position || matchingPreset.position;
+    } else {
+        presetSelect.value = '__custom__';
+        titleInput.style.display = '';
+        positionSelect.value = section.position || 'afterSong';
+    }
     item.addEventListener('dragstart', handleExtraSectionDragStart);
     item.addEventListener('dragend', handleExtraSectionDragEnd);
     item.addEventListener('dragover', handleExtraSectionDragOver);
@@ -451,6 +529,250 @@ function handleExtraSectionDrop(e) {
             this.parentNode.insertBefore(draggingItem, this);
         }
     }
+}
+
+let tabsVersionItemId = 0;
+const tabsVersionState = [];
+let tabsVersionEditingId = null;
+
+function initTabsVersionList() {
+    tabsVersionState.length = 0;
+    renderTabsVersionList();
+}
+
+function getTabsVersionsData() {
+    return tabsVersionState.map(item => ({
+        label: item.label,
+        vocalist: item.vocalist,
+        songName: item.songName,
+        producer: item.producer,
+        image: item.image,
+        imageInfo: item.imageInfo,
+        color: item.color,
+        honor: item.honor,
+        extraParams: item.extraParams,
+        submissionCards: item.submissionCards,
+        postText: item.postText,
+        intro: item.intro
+    }));
+}
+
+function loadTabsVersionList(items) {
+    tabsVersionState.length = 0;
+    (items || []).forEach(item => {
+        if (!item || !String(item.label || '').trim()) return;
+        tabsVersionState.push({
+            id: tabsVersionItemId++,
+            label: String(item.label || '').trim(),
+            vocalist: String(item.vocalist || ''),
+            songName: String(item.songName || ''),
+            producer: String(item.producer || ''),
+            image: String(item.image || ''),
+            imageInfo: String(item.imageInfo || ''),
+            color: String(item.color || ''),
+            honor: String(item.honor || ''),
+            extraParams: String(item.extraParams || ''),
+            submissionCards: String(item.submissionCards || ''),
+            postText: String(item.postText || ''),
+            intro: String(item.intro || '')
+        });
+    });
+    renderTabsVersionList();
+}
+
+function renderTabsVersionList() {
+    const list = document.getElementById('tabsVersionList');
+    if (!list) return;
+    list.innerHTML = '';
+    tabsVersionState.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'tabs-version-item';
+        card.dataset.itemId = item.id;
+        const info = document.createElement('div');
+        info.className = 'tabs-version-info';
+        const title = document.createElement('strong');
+        title.textContent = item.label;
+        const summary = document.createElement('div');
+        summary.className = 'tabs-version-summary';
+        const overrides = [];
+        if (item.vocalist) overrides.push('演唱');
+        if (item.songName) overrides.push('歌曲名称');
+        if (item.producer) overrides.push('P主');
+        if (item.image) overrides.push('图片');
+        if (item.imageInfo) overrides.push('图片信息');
+        if (item.color) overrides.push('颜色');
+        if (item.honor) overrides.push('荣誉题头');
+        if (item.extraParams) overrides.push('额外参数');
+        if (item.submissionCards) overrides.push('投稿卡片');
+        if (item.postText) overrides.push('版本投稿文');
+        if (item.intro) overrides.push('版本简介');
+        summary.textContent = overrides.length ? '覆盖：' + overrides.join('、') : '沿用主版本字段';
+        info.appendChild(title);
+        info.appendChild(summary);
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn-advanced-edit';
+        editBtn.textContent = '编辑';
+        editBtn.addEventListener('click', function () { openTabsVersionModal(item.id); });
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn-remove';
+        removeBtn.textContent = '×';
+        removeBtn.addEventListener('click', function () { removeTabsVersionItem(item.id); });
+        card.appendChild(info);
+        card.appendChild(editBtn);
+        card.appendChild(removeBtn);
+        list.appendChild(card);
+    });
+}
+
+function openTabsVersionModal(itemId) {
+    const modal = document.getElementById('tabsVersionModal');
+    if (!modal) return;
+    tabsVersionEditingId = itemId !== undefined ? itemId : null;
+    const item = tabsVersionEditingId !== null
+        ? tabsVersionState.find(entry => String(entry.id) === String(tabsVersionEditingId))
+        : null;
+    document.getElementById('tabsVersionModalTitle').textContent = item ? '编辑版本' : '添加版本';
+    const values = item || { label: '', vocalist: '', songName: '', producer: '', image: '', imageInfo: '', color: '', honor: '', extraParams: '', submissionCards: '', postText: '', intro: '' };
+    document.getElementById('tabsVersionLabel').value = values.label || '';
+    document.getElementById('tabsVersionVocalist').value = values.vocalist || '';
+    document.getElementById('tabsVersionSongName').value = values.songName || '';
+    document.getElementById('tabsVersionProducer').value = values.producer || '';
+    document.getElementById('tabsVersionImage').value = values.image || '';
+    document.getElementById('tabsVersionImageInfo').value = values.imageInfo || '';
+    document.getElementById('tabsVersionColor').value = values.color || '';
+    document.getElementById('tabsVersionHonor').value = values.honor || '';
+    document.getElementById('tabsVersionExtraParams').value = values.extraParams || '';
+    document.getElementById('tabsVersionSubmissionCards').value = values.submissionCards || '';
+    document.getElementById('tabsVersionPostText').value = values.postText || '';
+    document.getElementById('tabsVersionIntro').value = values.intro || '';
+    modal.style.display = 'flex';
+}
+
+function closeTabsVersionModal() {
+    const modal = document.getElementById('tabsVersionModal');
+    if (modal) modal.style.display = 'none';
+    tabsVersionEditingId = null;
+}
+
+function saveTabsVersionModal() {
+    const label = document.getElementById('tabsVersionLabel').value.trim();
+    if (!label) {
+        showToast('请填写版本标签名！', 'error');
+        return;
+    }
+    const data = {
+        label,
+        vocalist: document.getElementById('tabsVersionVocalist').value.trim(),
+        songName: document.getElementById('tabsVersionSongName').value.trim(),
+        producer: document.getElementById('tabsVersionProducer').value.trim(),
+        image: document.getElementById('tabsVersionImage').value.trim(),
+        imageInfo: document.getElementById('tabsVersionImageInfo').value.trim(),
+        color: document.getElementById('tabsVersionColor').value.trim(),
+        honor: document.getElementById('tabsVersionHonor').value.trim(),
+        extraParams: document.getElementById('tabsVersionExtraParams').value,
+        submissionCards: document.getElementById('tabsVersionSubmissionCards').value.trim(),
+        postText: document.getElementById('tabsVersionPostText').value.trim(),
+        intro: document.getElementById('tabsVersionIntro').value.trim()
+    };
+    if (tabsVersionEditingId !== null) {
+        const item = tabsVersionState.find(entry => String(entry.id) === String(tabsVersionEditingId));
+        if (item) Object.assign(item, data);
+    } else {
+        tabsVersionState.push({ id: tabsVersionItemId++, ...data });
+    }
+    renderTabsVersionList();
+    closeTabsVersionModal();
+}
+
+function removeTabsVersionItem(itemId) {
+    const index = tabsVersionState.findIndex(entry => String(entry.id) === String(itemId));
+    if (index >= 0) {
+        tabsVersionState.splice(index, 1);
+        renderTabsVersionList();
+    }
+}
+
+function toggleTabsMode() {
+    const enabled = document.getElementById('useTabsMode')?.checked || false;
+    const options = document.getElementById('tabsModeOptions');
+    if (options) options.style.display = enabled ? 'block' : 'none';
+}
+
+function hasRawReferenceMarkup() {
+    const values = [];
+    const pushFormValue = id => {
+        const el = document.getElementById(id);
+        if (el && el.value) values.push(el.value);
+    };
+    ['extraIntro', 'customIntroText', 'lyricsOriginal', 'lyricsTranslated', 'lyricsPhotrans', 'postTextOriginal', 'postTextTranslated', 'postTextCreditCustom', 'producerRawMarkup', 'customImageInfo', 'customSongNameMarkup', 'tabsExtraParams'].forEach(pushFormValue);
+    getExtraSectionsData().forEach(section => values.push(section.content || ''));
+    getTopTemplatesData().forEach(template => values.push(template.params || ''));
+    ['intro', 'lyrics', 'songbox'].forEach(type => {
+        getAdvancedParamsData(type).forEach(param => values.push(param.value || ''));
+    });
+    getTabsVersionsData().forEach(version => {
+        values.push(version.intro || '', version.extraParams || '', version.honor || '', version.postText || '', version.submissionCards || '');
+    });
+    getAdditionalTemplatesData().forEach(template => values.push(template.params || ''));
+    return values.some(value => /<ref\b/i.test(value || ''));
+}
+
+function hasGeneratedReferences() {
+    const translatorName = getFormValue('translatorName');
+    const translatorIsUser = getCheckboxValue('translatorIsUser');
+    const translationSource = getFormValue('translationSource');
+    if (translatorName && !translatorIsUser && translationSource) return true;
+    return hasRawReferenceMarkup();
+}
+
+function toggleRemoveReferencesOption() {
+    const group = document.getElementById('removeReferencesSectionGroup');
+    if (!group) return;
+    group.style.display = hasGeneratedReferences() ? 'none' : 'block';
+}
+
+let topTemplateItemId = 0;
+
+function initTopTemplatesList() {
+    const list = document.getElementById('topTemplatesList');
+    if (list) list.innerHTML = '';
+}
+
+function addTopTemplateItem(template = {}) {
+    const list = document.getElementById('topTemplatesList');
+    if (!list) return;
+    const itemId = topTemplateItemId++;
+    const item = document.createElement('div');
+    item.className = 'additional-template-item';
+    item.dataset.itemId = itemId;
+    item.innerHTML = `
+        <div class="additional-template-row">
+            <input type="text" class="additional-template-name" placeholder="顶部模板名（如：R-15）" data-field="templateName">
+            <input type="text" class="additional-template-params" placeholder="额外参数（可选，如：1=...）" data-field="templateParams">
+            <button type="button" class="btn-remove" onclick="removeTopTemplateItem(${itemId})">×</button>
+        </div>
+    `;
+    list.appendChild(item);
+    item.querySelector('[data-field="templateName"]').value = template.name || '';
+    item.querySelector('[data-field="templateParams"]').value = template.params || '';
+}
+
+function removeTopTemplateItem(itemId) {
+    const item = document.querySelector(`#topTemplatesList .additional-template-item[data-item-id="${itemId}"]`);
+    if (item) item.remove();
+}
+
+function getTopTemplatesData() {
+    const items = document.querySelectorAll('#topTemplatesList .additional-template-item');
+    const templates = [];
+    items.forEach(item => {
+        const name = item.querySelector('[data-field="templateName"]')?.value.trim() || '';
+        const params = item.querySelector('[data-field="templateParams"]')?.value.trim() || '';
+        if (name) templates.push({ name, params });
+    });
+    return templates;
 }
 
 let additionalTemplateItemId = 0;
@@ -652,21 +974,21 @@ const ADVANCED_PARAM_CATALOG = {
             label: 'lbgcolor（左侧标签背景色）',
             type: 'text',
             placeholder: '#66cdaa',
-            description: '表格左侧标签单元格的背景颜色（CSS 颜色值），模板默认 #66cdaa。设置 lbgcolor 而未设置 ltcolor 时，模板会通过 autocolor 自动计算合适的文字颜色。'
+            description: '左侧标签背景色（CSS 颜色值，默认 #66cdaa）；未设置 ltcolor 时会自动计算合适的文字颜色。'
         },
         {
             key: 'ltcolor',
             label: 'ltcolor（左侧标签文字颜色）',
             type: 'text',
             placeholder: '如：#052439',
-            description: '左侧标签单元格的文字颜色；未设置时若填写了 lbgcolor 则由模板根据 lbgcolor 自动取色，否则默认 white。'
+            description: '左侧标签文字颜色；未设置时根据 lbgcolor 自动取色，默认白色。'
         },
         {
             key: 'rbdcolor',
             label: 'rbdcolor（右侧单元格边框颜色）',
             type: 'text',
             placeholder: '如：#717171',
-            description: '右侧内容单元格的边框颜色（CSS 颜色值）；未设置时默认取 lbgcolor 的值。'
+            description: '右侧内容单元格边框颜色；默认与 lbgcolor 相同。'
         },
         {
             key: 'LDC',
@@ -680,28 +1002,28 @@ const ADVANCED_PARAM_CATALOG = {
                 { value: 'Authorized', label: 'Authorized（作者授权）' },
                 { value: '授权', label: '授权（同 Authorized）' }
             ],
-            description: '版权/授权声明开关（小写别名 ldc 等价，二选一填写即可）。yes/y/Y/YES/Yes/1 输出默认版权声明；PD 或 CC0 输出公有领域/CC0 声明；Authorized 或 授权 输出作者授权声明，并配合 author、授权信息、anchor 使用。'
+            description: '版权/授权声明：yes 为默认版权声明，PD/CC0 为公有领域，Authorized/授权 为作者授权（需配合 author、授权信息、anchor）。'
         },
         {
             key: 'author',
             label: 'author（作者名）',
             type: 'text',
             placeholder: '作者名',
-            description: '作者名称，仅在 LDC=Authorized 或 LDC=授权 时用于生成作者授权声明。'
+            description: '作者名，仅在 LDC 为 Authorized/授权 时使用。'
         },
         {
             key: 'anchor',
             label: 'anchor（授权信息章节锚点）',
             type: 'text',
             placeholder: '授权信息章节锚点',
-            description: '授权信息章节锚点；当 LDC=Authorized/授权 且未填写“授权信息”时，模板默认链接到 {{TALKPAGENAME}}#anchor。'
+            description: '授权信息章节锚点；未填写“授权信息”时默认链接到讨论页的该锚点。'
         },
         {
             key: '授权信息',
             label: '授权信息（授权说明或链接）',
             type: 'text',
             placeholder: '授权信息链接或说明',
-            description: '自定义授权信息（链接或说明），仅在 LDC=Authorized 或 LDC=授权 时使用；未填写时模板默认使用 {{TALKPAGENAME}}#anchor。'
+            description: '授权说明或链接，仅在 LDC 为 Authorized/授权 时使用；留空时链接到讨论页对应锚点。'
         },
         {
             key: '__introVocalistMode',
@@ -712,7 +1034,7 @@ const ADVANCED_PARAM_CATALOG = {
                 { value: 'group', label: 'group/list（|groupN = 演唱 / |listN = 歌姬）' },
                 { value: 'param', label: '单独参数（|演唱 = 歌姬）' }
             ],
-            description: '工具选项（非模板原文参数）：控制 Songbox Introduction 中歌姬的写法。group/list 生成 |groupN = 演唱 与 |listN = 歌姬（默认）；param 生成单独一行 |演唱 = 歌姬。'
+            description: '控制歌姬在制作人员一览中的写法：分组列表（默认）或单独一行“演唱 = 歌姬”。'
         },
         {
             key: '__introHideMode',
@@ -724,14 +1046,14 @@ const ADVANCED_PARAM_CATALOG = {
                 { value: 'never', label: '不折叠' },
                 { value: 'always', label: '始终折叠' }
             ],
-            description: '工具选项（非模板原文参数）：控制制作人员一览是否用 Hide 模板折叠。auto 在超过5位不同制作人员时折叠（默认）；never 从不折叠；always 始终折叠。'
+            description: '制作人员一览的折叠方式：超过 5 人时折叠（默认）、不折叠或始终折叠。'
         },
         {
             key: '__custom__',
             label: '自定义参数（自行填写参数名）',
             type: 'text',
             placeholder: '请输入参数值',
-            description: '模板会把未列入样式/LDC 保留项的参数按“左侧参数名、右侧参数值”渲染为一行（例如 演唱 = [[v flower]]）。可在此添加任意自定义参数；自定义参数名不能以 __ 开头。'
+            description: '按“参数名 = 参数值”追加为一行（如 演唱 = [[v flower]]）；参数名不能以 __ 开头。'
         }
     ],
     lyrics: [
@@ -740,42 +1062,42 @@ const ADVANCED_PARAM_CATALOG = {
             label: 'width（容器宽度）',
             type: 'text',
             placeholder: '如：100% 或 800px',
-            description: 'Module:Lyrics：设置歌词外层 div（.Lyrics）的 CSS width，例如 100% 或 800px。'
+            description: '歌词框宽度，如 100% 或 800px。'
         },
         {
             key: 'llang',
             label: 'llang（原文语言标签）',
             type: 'text',
             placeholder: 'ja（默认 ja）',
-            description: 'Module:Lyrics：原文语言标签，默认 ja；模板用 Module:Lang 按该标签包裹每行原文。详见 Help:语言标签。'
+            description: '原文语言标签，默认 ja。'
         },
         {
             key: 'rlang',
             label: 'rlang（译文语言标签）',
             type: 'text',
             placeholder: 'zh（默认 zh）',
-            description: 'Module:Lyrics：译文语言标签，默认 zh；用于包裹译文行。'
+            description: '译文语言标签，默认 zh。'
         },
         {
             key: 'lstyle',
             label: 'lstyle（原文样式）',
             type: 'text',
             placeholder: '如：color:#A8C180',
-            description: 'Module:Lyrics：原文歌词单元格的 CSS 样式（例如 color:#A8C180）；在 LyricsKai/colors 中也作为 charaBlock 合唱色块的颜色来源（取其中的 color 属性）。'
+            description: '原文歌词区域样式（如 color:#A8C180）；在 colors 模板中也用作合唱色块的颜色。'
         },
         {
             key: 'rstyle',
             label: 'rstyle（译文样式）',
             type: 'text',
             placeholder: '如：color:#A8C180',
-            description: 'Module:Lyrics：译文歌词单元格的 CSS 样式。'
+            description: '译文歌词区域样式。'
         },
         {
             key: 'containerstyle',
             label: 'containerstyle（容器样式）',
             type: 'text',
             placeholder: '如：background:#e4f2e6;color:#a1bd8c',
-            description: 'Module:Lyrics：整个歌词容器 div 的附加 CSS 样式（写入容器 style）。'
+            description: '整个歌词框的附加样式，如背景色。'
         },
         {
             key: 'hasRuby',
@@ -785,7 +1107,7 @@ const ADVANCED_PARAM_CATALOG = {
             options: [
                 { value: '1', label: '1（启用）' }
             ],
-            description: 'Module:Lyrics：任意非空值会给歌词容器添加 Lyrics-has-ruby 类；否则模板根据原文是否包含 <ruby> 自动判断。此处添加后默认输出 1。'
+            description: '声明歌词含 ruby 注音（默认输出 1）；不填写时自动检测。'
         },
         {
             key: 'override',
@@ -795,28 +1117,28 @@ const ADVANCED_PARAM_CATALOG = {
             options: [
                 { value: '1', label: '1（抑制默认版权提示）' }
             ],
-            description: 'Module:Lyrics：值为 1 时跳过默认版权提示；若同时设置了 LDC=1 且 override=1，模板会提示“不必要使用override参数”。'
+            description: '设为 1 时跳过默认版权提示。'
         },
         {
             key: 'templatestyles',
             label: 'templatestyles（自定义模板样式）',
             type: 'text',
             placeholder: '<templatestyles src="path/to/styles.css" />',
-            description: 'Template:LyricsKai/hover 文档：指定自定义 TemplateStyles，格式为 <templatestyles src="path/to/your/styles.css" />；LyricsKai/hover 其它参数与 LyricsKai 相同。'
+            description: '自定义 TemplateStyles，格式如 <templatestyles src="path/to/styles.css" />。'
         },
         {
             key: 'colors',
             label: 'colors（角色颜色）',
             type: 'text',
             placeholder: '如：red; blue; #666 或 lg(left, red, blue)',
-            description: 'Template:LyricsKai/colors 文档：所有角色的颜色，用半角分号 ; 分隔，最多支持99个。除普通颜色值外还支持 lg() 线性渐变、rg() 径向渐变、rlg() 重复线性渐变、rrg() 重复径向渐变、co() 交替颜色、rb() 纵向排列色，并可用 颜色=别名 设置别名。'
+            description: '各角色颜色，用半角分号 ; 分隔（最多 99 个）；支持 lg()、rg()、co()、rb() 等渐变/组合写法及“颜色=别名”。'
         },
         {
             key: 'charas',
             label: 'charas（角色名）',
             type: 'text',
             placeholder: '如：初音未来；镜音铃',
-            description: 'Template:LyricsKai/colors 文档：所有角色的名字，用全角分号 ； 分隔，与 colors 一一对应，用于悬停/移动端提示角色名；可额外多写一个名字作为全局颜色提示文字；支持括号消歧义、(@nolink)、(@link:链接) 控制 charaBlock 自动链接。'
+            description: '各角色名，用全角分号 ； 分隔并与 colors 一一对应；支持括号消歧义、(@nolink)、(@link:链接)，可多写一个全局提示文字。'
         },
         {
             key: 'traColors',
@@ -826,7 +1148,7 @@ const ADVANCED_PARAM_CATALOG = {
             options: [
                 { value: 'on', label: 'on（启用）' }
             ],
-            description: 'Template:LyricsKai/colors 文档：为 on 时启用 translated 参数（翻译栏）中的颜色标记解析。'
+            description: '启用译文中的颜色标记解析。'
         },
         {
             key: 'charaBlock',
@@ -836,44 +1158,79 @@ const ADVANCED_PARAM_CATALOG = {
             options: [
                 { value: 'on', label: 'on（启用）' }
             ],
-            description: 'Template:LyricsKai/colors 文档：为 on 时在歌词栏上方生成一组类似 {{charaBlock}} 的角色颜色提示。'
+            description: '在歌词上方显示角色颜色提示块。'
         },
         {
             key: 'chorusName',
             label: 'chorusName（合唱提示框文字）',
             type: 'text',
             placeholder: '如：全员合唱',
-            description: 'Template:LyricsKai/colors 文档：合唱提示框（NoTitlebox）的显示文字；默认“合唱”，若设置了 chorusName 则必定使用该值（优先级高于 charas 中额外写的全局文字）。'
+            description: '合唱提示框的文字，默认“合唱”。'
         },
         {
             key: 'groupName',
             label: 'groupName（合唱色块文字）',
             type: 'text',
             placeholder: '如：合唱',
-            description: 'Template:LyricsKai/colors 文档：charaBlock 中“合唱”色块的显示文字；优先级为 groupName > charas 全局文字 > 默认“合唱”；可添加样式但不能使用链接。'
+            description: '合唱色块的文字，默认“合唱”；不能使用链接。'
         },
         {
             key: '__photransButton',
-            label: '输出选项：歌词前输出 {{Photrans/button}}',
-            type: 'select',
+            label: '输出选项：歌词前输出 {{Photrans/button}}（可填参数）',
+            type: 'text',
             defaultValue: '1',
-            options: [
-                { value: '1', label: '启用' }
-            ],
-            description: '工具选项（非模板原文参数）：添加后在 LyricsKai 模板前输出 {{Photrans/button}} 按钮，可配合歌词中的行内 {{Photrans|汉字|假名}} 使用。'
+            placeholder: '如：1（无参数）、hidden、align=left、float=1、hidden|float=1|align=left',
+            description: '在歌词前添加 Photrans 注音按钮。填 1 输出无参数模板；可填参数：hidden（初始关闭注音）、align=left/center/right（对齐，默认 right）、float=1（使用 float 布局避免空行），多个参数用 | 分隔。'
         },
         {
             key: '__custom__',
             label: '自定义参数（自行填写参数名）',
             type: 'text',
             placeholder: '请输入参数值',
-            description: '用于补充模板中未列出的任意参数；每添加一项会生成一行 |参数名=参数值。自定义参数名不能以 __ 开头。'
+            description: '追加未列出的参数，每项输出一行“|参数名=参数值”；参数名不能以 __ 开头。'
+        }
+    ],
+    songbox: [
+        {
+            key: 'UP主',
+            label: 'UP主（bilibili 投稿 UP主名）',
+            type: 'text',
+            placeholder: '如：夜溶茶',
+            description: 'bilibili 投稿的 UP 主名称；不会自动添加链接。'
+        },
+        {
+            key: '颜色1',
+            label: '颜色1（多段颜色 1）',
+            type: 'text',
+            placeholder: '如：#0043EE;color:#FFFBF7;',
+            description: '多段/渐变配色参数，可填写 CSS 颜色或模板字符串。'
+        },
+        {
+            key: '颜色2',
+            label: '颜色2（多段颜色 2）',
+            type: 'text',
+            placeholder: '如：#4278F4;color:#FFFBF7;',
+            description: '多段配色参数之二。'
+        },
+        {
+            key: '颜色3',
+            label: '颜色3（多段颜色 3）',
+            type: 'text',
+            placeholder: '如：#85A6FA;color:#FFFBF7;',
+            description: '多段配色参数之三。'
+        },
+        {
+            key: '__custom__',
+            label: '自定义参数（自行填写参数名）',
+            type: 'text',
+            placeholder: '请输入参数值',
+            description: '追加未列出的 Songbox 参数（如 音乐平台、投稿），每项输出一行“|参数名 = 参数值”。'
         }
     ]
 };
 
 let advancedParamItemId = 0;
-const advancedParamState = { intro: [], lyrics: [] };
+const advancedParamState = { intro: [], lyrics: [], songbox: [] };
 const advancedParamModalState = { cardType: null, editingId: null };
 
 function getAdvancedParamCatalog(cardType) {
@@ -899,8 +1256,12 @@ function getAdvancedParamValue(cardType, key, fallback) {
 }
 
 function renderAdvancedParamsList(cardType) {
-    const listId = cardType === 'intro' ? 'introAdvancedParamsList' : 'lyricsAdvancedParamsList';
-    const list = document.getElementById(listId);
+    const listIdMap = {
+        intro: 'introAdvancedParamsList',
+        lyrics: 'lyricsAdvancedParamsList',
+        songbox: 'songboxAdvancedParamsList'
+    };
+    const list = document.getElementById(listIdMap[cardType]);
     if (!list) return;
     list.innerHTML = '';
     (advancedParamState[cardType] || []).forEach(item => {
@@ -1180,6 +1541,13 @@ function restoreAdvancedParams(formData) {
         : buildLegacyLyricsAdvancedParams(formData);
     loadAdvancedParams('intro', introItems);
     loadAdvancedParams('lyrics', lyricsItems);
+    loadAdvancedParams('songbox', Array.isArray(formData.songboxAdvancedParams) ? formData.songboxAdvancedParams : []);
+}
+
+function isTransientControl(element) {
+    if (!element) return true;
+    if (element.id === 'output') return true;
+    return !!element.closest('.modal-overlay');
 }
 
 function saveFormData() {
@@ -1198,33 +1566,44 @@ function saveFormData() {
         otherAlbumsList: getOtherAlbumsData(),
         extraSections: getExtraSectionsData(),
         additionalTemplates: getAdditionalTemplatesData(),
+        topTemplates: getTopTemplatesData(),
+        tabsVersions: getTabsVersionsData(),
         additionalCategories: getAdditionalCategoriesData(),
         introAdvancedParams: getAdvancedParamsData('intro'),
-        lyricsAdvancedParams: getAdvancedParamsData('lyrics')
+        lyricsAdvancedParams: getAdvancedParamsData('lyrics'),
+        songboxAdvancedParams: getAdvancedParamsData('songbox')
     };
 
     document.querySelectorAll('input[type="text"], input[type="date"], input[type="color"], input[type="range"], textarea').forEach(input => {
-        if (!input.id) return;
+        if (!input.id || isTransientControl(input)) return;
         formData.inputs[input.id] = input.value;
     });
 
     document.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
-        if (!checkbox.id) return;
+        if (!checkbox.id || isTransientControl(checkbox)) return;
         formData.checkboxes[checkbox.id] = checkbox.checked;
     });
 
     document.querySelectorAll('select').forEach(select => {
-        if (!select.id) return;
+        if (!select.id || isTransientControl(select)) return;
         formData.selects[select.id] = select.value;
     });
 
     document.querySelectorAll('input[type="radio"]').forEach(radio => {
+        if (isTransientControl(radio)) return;
         if (radio.checked) {
             formData.inputs[radio.name] = radio.value;
         }
     });
 
-    localStorage.setItem('vocaScribeFormData', JSON.stringify(formData));
+    try {
+        localStorage.setItem('vocaScribeFormData', JSON.stringify(formData));
+        return true;
+    } catch (e) {
+        console.error('Failed to save form data:', e);
+        showToast('暂存失败：浏览器存储空间不足或不可用', 'error');
+        return false;
+    }
 }
 
 function restoreFormData() {
@@ -1243,14 +1622,9 @@ function restoreFormData() {
         }
         
         Object.entries(formData.inputs || {}).forEach(([id, value]) => {
-            if (id === 'imageCreatorType') {
-                document.querySelectorAll('input[name="imageCreatorType"]').forEach(radio => {
-                    radio.checked = radio.value === value;
-                });
-                return;
-            }
+            if (id === 'imageCreatorType') return;
             const element = document.getElementById(id);
-            if (element && element.type !== 'radio') {
+            if (element && element.type !== 'radio' && !isTransientControl(element)) {
                 element.value = value;
             }
         });
@@ -1258,17 +1632,28 @@ function restoreFormData() {
         Object.entries(formData.checkboxes || {}).forEach(([id, checked]) => {
             if (!id) return;
             const element = document.getElementById(id);
-            if (element) {
+            if (element && !isTransientControl(element)) {
                 element.checked = checked;
             }
         });
 
         Object.entries(formData.selects || {}).forEach(([id, value]) => {
             const element = document.getElementById(id);
-            if (element) {
+            if (element && !isTransientControl(element)) {
                 element.value = value;
             }
         });
+
+        const imageInfoModeSelect = document.getElementById('imageInfoMode');
+        if (imageInfoModeSelect && !(formData.selects && formData.selects.imageInfoMode)) {
+            const legacyCustomImageInfo = (formData.inputs && formData.inputs.customImageInfo || '').trim();
+            const legacyCreatorType = formData.inputs && formData.inputs.imageCreatorType;
+            if (legacyCustomImageInfo) {
+                imageInfoModeSelect.value = 'custom';
+            } else if (legacyCreatorType === 'illustrator' || legacyCreatorType === 'animator') {
+                imageInfoModeSelect.value = legacyCreatorType;
+            }
+        }
 
         const lyricsTemplateSelect = document.getElementById('lyricsTemplate');
         if (lyricsTemplateSelect && (!formData.selects || formData.selects.lyricsTemplate === undefined)) {
@@ -1343,6 +1728,8 @@ function restoreFormData() {
                     if (versionInput) versionInput.value = mv.version || '';
                     const idInput = lastItem.querySelector('[data-field="mvId"]');
                     if (idInput) idInput.value = mv.id || '';
+                    const extraParamsInput = lastItem.querySelector('[data-field="mvExtraParams"]');
+                    if (extraParamsInput) extraParamsInput.value = mv.extraParams || '';
                 }
             });
         }
@@ -1374,6 +1761,12 @@ function restoreFormData() {
                     if (deletedCheckbox) deletedCheckbox.checked = !!submission.deleted;
                     const finalViewInput = lastItem.querySelector('[data-field="final-view"]');
                     if (finalViewInput) finalViewInput.value = submission.finalView || '';
+                    const finalViewKeySelect = lastItem.querySelector('[data-field="final-view-key"]');
+                    if (finalViewKeySelect) finalViewKeySelect.value = submission.finalViewKey || '再生';
+                    const extraClassInput = lastItem.querySelector('[data-field="extra-class"]');
+                    if (extraClassInput) extraClassInput.value = submission.extraClass || '';
+                    const extraParamsInput = lastItem.querySelector('[data-field="extra-params"]');
+                    if (extraParamsInput) extraParamsInput.value = submission.extraParams || '';
                     const finalViewGroup = lastItem.querySelector('[data-final-view-group]');
                     if (finalViewGroup) {
                         finalViewGroup.style.display = submission.deleted ? 'flex' : 'none';
@@ -1401,6 +1794,23 @@ function restoreFormData() {
         if (Array.isArray(formData.extraSections)) {
             initExtraSectionsList();
             formData.extraSections.forEach(section => addExtraSectionItem(section));
+        }
+
+        initTopTemplatesList();
+        if (Array.isArray(formData.topTemplates)) {
+            formData.topTemplates.forEach(template => addTopTemplateItem(template));
+        } else if (formData.inputs && typeof formData.inputs.topTemplates === 'string') {
+            formData.inputs.topTemplates.split(/\r?\n/).map(line => line.trim()).filter(Boolean).forEach(line => {
+                const separatorIndex = line.indexOf('|');
+                if (separatorIndex >= 0) addTopTemplateItem({ name: line.slice(0, separatorIndex).trim(), params: line.slice(separatorIndex + 1).trim() });
+                else addTopTemplateItem({ name: line, params: '' });
+            });
+        }
+
+        if (Array.isArray(formData.tabsVersions)) {
+            loadTabsVersionList(formData.tabsVersions);
+        } else {
+            initTabsVersionList();
         }
 
         if (Array.isArray(formData.additionalTemplates)) {
@@ -1485,7 +1895,7 @@ let formLayoutFocusOutBound = false;
 
 function getFormColumnCount(containerWidth) {
     if (window.innerWidth < 1200) return 1;
-    const minColumnWidth = 390;
+    const minColumnWidth = 430;
     const gap = 20;
     if (containerWidth >= minColumnWidth * 3 + gap * 2) return 3;
     if (containerWidth >= minColumnWidth * 2 + gap) return 2;
@@ -1519,25 +1929,37 @@ function getGreedyColumnAssignments(heights, columnCount, gap) {
     return assignments;
 }
 
-function layoutFormColumns() {
+function layoutFormColumns(force = false) {
     formLayoutFrame = null;
     if (!formColumnsContainer || formSectionElements.length === 0) return;
-    if (isFormTextEditingFocused()) return;
+    if (!force && isFormTextEditingFocused()) return;
     const containerWidth = formColumnsContainer.clientWidth;
     if (!containerWidth) return;
     const columnCount = getFormColumnCount(containerWidth);
+    const scrollX = window.scrollX || window.pageXOffset || 0;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const restoreScrollPosition = () => {
+        if (Math.abs((window.scrollX || 0) - scrollX) > 1 || Math.abs((window.scrollY || 0) - scrollY) > 1) {
+            window.scrollTo(scrollX, scrollY);
+        }
+    };
+    // 始终同步 CSS Grid 列数，避免已有列节点数量相同但 grid 仍为默认单列
+    formColumnsContainer.style.gridTemplateColumns = columnCount === 1
+        ? 'minmax(0, 1fr)'
+        : `repeat(${columnCount}, minmax(0, 1fr))`;
+
     const existingColumns = [...formColumnsContainer.querySelectorAll(':scope > .form-column')];
-    const allSectionsInColumns = existingColumns.length > 0 &&
+    const generatedColumnsReady = existingColumns.length === columnCount &&
+        existingColumns.every((column, index) => column.dataset.columnIndex === String(index));
+    const allSectionsInColumns = generatedColumnsReady &&
         formSectionElements.every(section => existingColumns.includes(section.parentElement));
 
     // 单列布局形成后不再重建 DOM，避免移动聚焦中的输入框导致移动端键盘收起
-    if (columnCount === 1 && existingColumns.length === 1 && allSectionsInColumns) {
-        formColumnsContainer.style.gridTemplateColumns = 'minmax(0, 1fr)';
+    if (columnCount === 1 && allSectionsInColumns) {
         return;
     }
 
-    const structuralRebuildNeeded = existingColumns.length !== columnCount ||
-        !allSectionsInColumns ||
+    const structuralRebuildNeeded = !allSectionsInColumns ||
         existingColumns.some(column => [...column.children].some(child => !child.classList.contains('form-section')));
 
     if (!structuralRebuildNeeded) {
@@ -1555,10 +1977,10 @@ function layoutFormColumns() {
         existingColumns.forEach((column, index) => {
             expectedOrder[index].forEach(section => column.appendChild(section));
         });
+        restoreScrollPosition();
         return;
     }
 
-    formColumnsContainer.style.gridTemplateColumns = `repeat(${columnCount}, minmax(0, 1fr))`;
     const formActions = formColumnsContainer.querySelector(':scope > .form-actions');
     if (formActions) formActions.remove();
 
@@ -1584,12 +2006,13 @@ function layoutFormColumns() {
     }
 
     if (formActions) formColumnsContainer.appendChild(formActions);
+    restoreScrollPosition();
 }
 
 function scheduleFormLayout() {
     if (isFormTextEditingFocused()) return;
     if (formLayoutFrame !== null) return;
-    formLayoutFrame = requestAnimationFrame(layoutFormColumns);
+    formLayoutFrame = requestAnimationFrame(() => layoutFormColumns());
 }
 
 function initFormColumnLayout() {
@@ -1601,8 +2024,11 @@ function initFormColumnLayout() {
     formColumnsContainer = container;
     formSectionElements = sections;
     formLayoutInitialized = true;
-    layoutFormColumns();
+    layoutFormColumns(true);
     window.addEventListener('resize', scheduleFormLayout);
+    window.addEventListener('load', scheduleFormLayout);
+    setTimeout(scheduleFormLayout, 120);
+    setTimeout(scheduleFormLayout, 500);
     if (!formLayoutFocusOutBound) {
         document.addEventListener('focusout', function () {
             scheduleFormLayout();
@@ -1613,8 +2039,49 @@ function initFormColumnLayout() {
         formLayoutResizeObserver = new ResizeObserver(function () {
             scheduleFormLayout();
         });
+        formLayoutResizeObserver.observe(container);
         formSectionElements.forEach(section => formLayoutResizeObserver.observe(section));
     }
+}
+
+function toggleOutputPanel(forceCollapsed) {
+    const collapsed = typeof forceCollapsed === 'boolean'
+        ? forceCollapsed
+        : !document.body.classList.contains('output-collapsed');
+    document.body.classList.toggle('output-collapsed', collapsed);
+    const toggleBtn = document.getElementById('outputPanelToggle');
+    if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        toggleBtn.title = collapsed ? '展开输出卡片' : '收起输出卡片';
+    }
+    const icon = document.getElementById('outputHandleIcon');
+    const label = document.getElementById('outputHandleLabel');
+    if (icon) icon.textContent = collapsed ? '‹' : '›';
+    if (label) label.textContent = collapsed ? '展开' : '收起';
+    scheduleFormLayout();
+    setTimeout(scheduleFormLayout, 320);
+}
+
+function jumpToSongPage() {
+    const translated = getFormValue('songNameTranslated');
+    const english = getFormValue('songNameEnglish');
+    const original = getFormValue('songNameOriginal');
+    let title = '';
+    let fallbackToast = '';
+    if (translated) {
+        title = translated;
+    } else if (english) {
+        title = english;
+        fallbackToast = '未填写歌曲译名，已改用英文名称跳转。';
+    } else if (original) {
+        title = original;
+        fallbackToast = '未填写歌曲译名和英文名称，已改用歌曲原名跳转。';
+    } else {
+        showToast('请先填写歌曲名称！', 'error');
+        return;
+    }
+    if (fallbackToast) showToast(fallbackToast);
+    window.open(`https://voca.wiki/index.php?title=${encodeURIComponent(title)}&action=edit`, '_blank');
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -1634,7 +2101,9 @@ document.addEventListener('DOMContentLoaded', function() {
     initProducerList();
     initExtraSectionsList();
     initAdditionalTemplatesList();
+    initTopTemplatesList();
     initAdditionalCategoriesList();
+    initTabsVersionList();
     initStaffList();
     initDatePickers();
     updateLyricsLineCount();
@@ -1647,6 +2116,10 @@ document.addEventListener('DOMContentLoaded', function() {
     toggleCustomColor();
     toggleAlbumSongMode();
     toggleAlbumSongBilibiliMode();
+    toggleTabsMode();
+    toggleRemoveReferencesOption();
+    document.addEventListener('input', toggleRemoveReferencesOption);
+    document.addEventListener('change', toggleRemoveReferencesOption);
 
     const hasSavedData = localStorage.getItem('vocaScribeFormData');
     if (hasSavedData) {
@@ -1693,6 +2166,15 @@ document.addEventListener('DOMContentLoaded', function() {
         saveFormData();
         generateWikiText();
     });
+    const generateBtnBottom = document.getElementById('generateBtnBottom');
+    if (generateBtnBottom) {
+        generateBtnBottom.addEventListener('click', function() {
+            toggleOutputPanel(false);
+            // 强制保存一次表单
+            saveFormData();
+            generateWikiText();
+        });
+    }
     copyOutputBtn.addEventListener('click', function() {
         // 强制保存一次表单
         saveFormData();
@@ -1700,8 +2182,9 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     clearBtn.addEventListener('click', clearForm);
     saveBtn.addEventListener('click', function() {
-        saveFormData();
-        showToast('表单已暂存');
+        if (saveFormData()) {
+            showToast('表单已暂存');
+        }
     });
 });
 
@@ -1734,6 +2217,7 @@ function toggleAlbumSongMode() {
         mvGroup.style.display = 'block';
         document.getElementById('music163NotFound').checked = false;
     }
+    togglePlatformInputs();
 }
 
 function toggleAlbumSongBilibiliMode() {
@@ -1815,13 +2299,14 @@ function togglePlatformInputs() {
     }
     
     if (mvGroup) {
-        if (!document.getElementById('isAlbumSong').checked) {
+        const isAlbumSong = document.getElementById('isAlbumSong').checked;
+        if (!isAlbumSong) {
             mvGroup.style.display = 'block';
         }
         
         const mvOriginalIdInput = mvGroup.querySelector('[data-is-original="true"]');
         if (mvOriginalIdInput) {
-            if (hasBilibili) {
+            if (hasBilibili && !isAlbumSong) {
                 mvOriginalIdInput.disabled = true;
                 mvOriginalIdInput.style.backgroundColor = '';
                 mvOriginalIdInput.style.cursor = 'not-allowed';
@@ -1839,8 +2324,9 @@ function syncBilibiliIdToMv() {
     const hasBilibili = document.getElementById('hasBilibili').checked;
     const bbId = document.getElementById('bbId').value;
     const mvOriginalIdInput = document.querySelector('[data-is-original="true"]');
+    const isAlbumSong = document.getElementById('isAlbumSong').checked;
     
-    if (hasBilibili && mvOriginalIdInput) {
+    if (hasBilibili && !isAlbumSong && mvOriginalIdInput) {
         mvOriginalIdInput.value = bbId;
     }
 }
@@ -1862,6 +2348,264 @@ function toggleEnglishNameField() {
     const value = document.getElementById('songNameOriginal')?.value || '';
     const hasNonEnglishHalfWidth = /[^\x00-\x7F]/.test(value);
     group.style.display = hasNonEnglishHalfWidth ? 'block' : 'none';
+    updateTitleReplacementUI();
+}
+
+function updateTitleReplacementUI() {
+    const english = getFormValue('songNameEnglish');
+    const select = document.getElementById('titleReplacement');
+    const option = document.getElementById('titleReplacementEnglishOption');
+    if (option) {
+        option.hidden = !english;
+        option.disabled = !english;
+        option.textContent = english ? `替换为英文名（${english}）` : '替换为英文名';
+    }
+    if (select && select.value === 'english' && !english) {
+        select.value = 'none';
+    }
+    const help = document.getElementById('titleReplacementHelp');
+    if (help) {
+        const mode = select ? select.value : 'none';
+        if (mode === 'original') help.textContent = '将在页面开头添加原名标题替换。';
+        else if (mode === 'english' && english) help.textContent = '将在页面开头添加英文名标题替换。';
+        else help.textContent = '是否在页面开头添加标题替换。';
+    }
+}
+
+function toggleCustomIntro(forcePrefill, allowPrefill = true) {
+    const checkbox = document.getElementById('customIntroEnabled');
+    const group = document.getElementById('customIntroGroup');
+    if (!checkbox || !group) return;
+    group.style.display = checkbox.checked ? 'block' : 'none';
+    if (checkbox.checked) {
+        const textarea = document.getElementById('customIntroText');
+        if (allowPrefill && textarea && (forcePrefill || !textarea.value.trim())) {
+            textarea.value = getMechanicalIntroFirstParagraph();
+        }
+    }
+}
+
+function resetCustomIntroText() {
+    const textarea = document.getElementById('customIntroText');
+    if (!textarea) return;
+    textarea.value = getMechanicalIntroFirstParagraph();
+    showToast('已还原为当前自动生成的简介首段');
+}
+
+function toggleLyricsTemplateOptions() {
+    const select = document.getElementById('lyricsTemplate');
+    const group = document.getElementById('lyricsRomaGroup');
+    if (!group) return;
+    group.style.display = select && select.value === 'LyricsKai/Roma' ? 'block' : 'none';
+    updateLyricsLineCount();
+}
+
+function getAutoSongNameDisplay() {
+    const songNameOriginal = getFormValue('songNameOriginal');
+    const songNameOriginalLj = getCheckboxValue('songNameOriginalLj');
+    const songNameEnglish = getFormValue('songNameEnglish');
+    const songNameTranslated = getFormValue('songNameTranslated');
+    let display = applyLjTemplate(songNameOriginal, songNameOriginalLj);
+    if (songNameEnglish) display += `<br>${songNameEnglish}`;
+    if (songNameTranslated) display += `<br>${songNameTranslated}`;
+    return display;
+}
+
+function updateSongNameCustomStatus() {
+    const status = document.getElementById('customSongNameStatus');
+    if (!status) return;
+    const custom = getFormValue('customSongNameMarkup');
+    status.textContent = custom ? '当前：使用自定义歌曲名称格式' : '当前：自动生成';
+}
+
+function openSongNameModal() {
+    const modal = document.getElementById('songNameModal');
+    if (!modal) return;
+    const auto = getAutoSongNameDisplay();
+    const custom = getFormValue('customSongNameMarkup');
+    const preview = document.getElementById('songNameAutoPreview');
+    if (preview) preview.value = auto;
+    const input = document.getElementById('songNameModalInput');
+    if (input) input.value = custom || auto;
+    modal.style.display = 'flex';
+}
+
+function closeSongNameModal() {
+    const modal = document.getElementById('songNameModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function fillSongNameModalAuto() {
+    const auto = getAutoSongNameDisplay();
+    const preview = document.getElementById('songNameAutoPreview');
+    if (preview) preview.value = auto;
+    const input = document.getElementById('songNameModalInput');
+    if (input) input.value = auto;
+}
+
+function clearSongNameModalOverride() {
+    const hidden = document.getElementById('customSongNameMarkup');
+    if (hidden) hidden.value = '';
+    updateSongNameCustomStatus();
+    closeSongNameModal();
+    showToast('已恢复自动生成歌曲名称');
+}
+
+function saveSongNameModal() {
+    const input = document.getElementById('songNameModalInput');
+    const hidden = document.getElementById('customSongNameMarkup');
+    const value = input ? input.value.trim() : '';
+    const auto = getAutoSongNameDisplay().trim();
+    if (hidden) hidden.value = (!value || value === auto) ? '' : value;
+    updateSongNameCustomStatus();
+    closeSongNameModal();
+}
+
+function getUniqueEngineParts(vocalistData) {
+    const allEngines = (vocalistData || []).map(v => v.engine).filter(e => e);
+    return [...new Set(allEngines.join('、').split(/[、,，]/).map(e => e.trim()).filter(e => e))];
+}
+
+function buildProducerLinksFromForm(primaryRawMarkup) {
+    const producerName = getFormValue('producerName');
+    const producerEntryName = getFormValue('producerEntryName');
+    const producerNameLj = getCheckboxValue('producerNameLj');
+    const producerItems = [];
+    if (producerName) {
+        producerItems.push({ name: producerName, entryName: producerEntryName, lj: producerNameLj, rawMarkup: '' });
+    }
+    getProducerData().forEach(producer => producerItems.push(producer));
+    return producerItems.map((producer, index) => {
+        if (index === 0 && primaryRawMarkup) return primaryRawMarkup;
+        if (producer.rawMarkup) return producer.rawMarkup;
+        return formatProducerLink(producer.name, producer.entryName, producer.lj);
+    }).filter(Boolean);
+}
+
+function buildLeadFirstParagraphFromContext(ctx) {
+    const songNameOriginal = ctx.songNameOriginal || '';
+    const songNameTranslated = ctx.songNameTranslated || '';
+    const producerDisplayLink = ctx.producerDisplayLink || '';
+    const vocalistNamesIntroDisplay = ctx.vocalistNamesIntroDisplay || '';
+    const engineParts = ctx.engineParts || [];
+    const introEngineParts = engineParts.filter(e => !isNewTypeEngine(e));
+    const engineDisplay = introEngineParts.map(e => `[[${e}]]`).join('和');
+
+    let paragraph = `《'''${applyLjTemplate(songNameOriginal, ctx.songNameOriginalLj)}'''》`;
+    if (songNameTranslated) {
+        paragraph += `（${songNameTranslated}）`;
+    }
+
+    if (ctx.isAlbumSong) {
+        const albumDisplay = applyLjTemplate(ctx.albumName || '', ctx.albumNameLj);
+        paragraph += `是${producerDisplayLink}于${ctx.albumReleaseDate || ''}发售的${engineDisplay}专辑《'''${albumDisplay}'''》的收录曲目，由${vocalistNamesIntroDisplay}演唱。`;
+        if (ctx.otherAlbums && ctx.otherAlbums.length > 0) {
+            paragraph += `也被收录于专辑${formatAlbumList(ctx.otherAlbums)}中。`;
+        }
+        return paragraph;
+    }
+
+    paragraph += `是${producerDisplayLink}`;
+    const postDates = ctx.postDates || [];
+    if (postDates.length > 0) {
+        const dateGroups = [];
+        postDates.forEach(item => {
+            let group = dateGroups.find(entry => entry.date === item.date);
+            if (!group) {
+                group = { date: item.date, sites: [] };
+                dateGroups.push(group);
+            }
+            group.sites.push(item.site);
+        });
+        dateGroups.forEach((group, index) => {
+            const siteLinks = group.sites.map(site => `[[${site}]]`);
+            let linkedSites;
+            if (siteLinks.length <= 1) {
+                linkedSites = siteLinks.join('');
+            } else if (siteLinks.length === 2) {
+                linkedSites = `${siteLinks[0]}与${siteLinks[1]}`;
+            } else {
+                linkedSites = `${siteLinks.slice(0, -1).join('、')}与${siteLinks[siteLinks.length - 1]}`;
+            }
+            if (index === 0) {
+                paragraph += `${group.date ? `于${group.date}` : ''}投稿至${linkedSites}`;
+            } else {
+                paragraph += `、${group.date ? `${group.date}` : ''}投稿至${linkedSites}`;
+            }
+        });
+        paragraph += '的';
+    } else {
+        paragraph += `投稿的`;
+    }
+
+    paragraph += `${engineDisplay}${ctx.songLanguage || ''}${ctx.songType || ''}歌曲，由${vocalistNamesIntroDisplay}演唱`;
+
+    if (ctx.albumName) {
+        let allAlbums = [{ name: ctx.albumName, lj: ctx.albumNameLj }];
+        if (ctx.otherAlbums && ctx.otherAlbums.length > 0) {
+            allAlbums = allAlbums.concat(ctx.otherAlbums);
+        }
+        paragraph += `，并被收录于${formatAlbumList(allAlbums)}中`;
+    }
+    paragraph += `。`;
+    return paragraph;
+}
+
+function getLeadFirstParagraphContextFromForm() {
+    const songNameOriginal = getFormValue('songNameOriginal');
+    const songNameOriginalLj = getCheckboxValue('songNameOriginalLj');
+    const songNameTranslated = getFormValue('songNameTranslated');
+    const producerDisplayLink = buildProducerLinksFromForm(getFormValue('producerRawMarkup')).join('、');
+    const vocalistData = getVocalistData();
+    const engineParts = getUniqueEngineParts(vocalistData);
+    const vocalistNamesIntroDisplay = formatVocalistNamesDisplay(vocalistData);
+    const isAlbumSong = getCheckboxValue('isAlbumSong');
+    const albumName = getFormValue('albumName');
+    const albumNameLj = getCheckboxValue('albumNameLj');
+    const albumReleaseDate = formatDateChinese(getFormValue('albumReleaseDate'));
+    const otherAlbums = getOtherAlbumsData().filter(album => album.name);
+
+    let songLanguage = getFormValue('songLanguage');
+    const songLanguageOther = getFormValue('songLanguageOther');
+    if (songLanguage === '其它' && songLanguageOther) songLanguage = songLanguageOther;
+    let songType = getFormValue('songType');
+    const songTypeOther = getFormValue('songTypeOther');
+    if (songType === '其它' && songTypeOther) songType = songTypeOther;
+
+    const useNiconico = !isAlbumSong && getCheckboxValue('hasNiconico');
+    const useBilibili = !isAlbumSong && getCheckboxValue('hasBilibili');
+    const useYouTube = !isAlbumSong && getCheckboxValue('hasYouTube');
+    const postDates = [];
+    if (useNiconico && getFormValue('nndId')) {
+        postDates.push({ date: formatDateChinese(getFormValue('nndDate')), site: 'niconico' });
+    }
+    if (useYouTube && getFormValue('ytId')) {
+        postDates.push({ date: formatDateChinese(getFormValue('ytDate')), site: 'YouTube' });
+    }
+    if (useBilibili && getFormValue('bbId')) {
+        postDates.push({ date: formatDateChinese(getFormValue('bbDate')), site: 'bilibili' });
+    }
+
+    return {
+        songNameOriginal,
+        songNameOriginalLj,
+        songNameTranslated,
+        producerDisplayLink,
+        vocalistNamesIntroDisplay,
+        engineParts,
+        isAlbumSong,
+        albumName,
+        albumNameLj,
+        albumReleaseDate,
+        otherAlbums,
+        postDates,
+        songLanguage,
+        songType
+    };
+}
+
+function getMechanicalIntroFirstParagraph() {
+    return buildLeadFirstParagraphFromContext(getLeadFirstParagraphContextFromForm());
 }
 
 function normalizeHexColor(hex) {
@@ -2033,19 +2777,6 @@ function togglePostTextCredit() {
     const customGroup = document.getElementById('postTextCreditCustomGroup');
     if (!select || !customGroup) return;
     customGroup.style.display = select.value === 'custom' ? 'block' : 'none';
-}
-
-function toggleLyricsLanguage() {
-    const isChecked = document.getElementById('lyricsNotJapanese').checked;
-    const furiganaLabel = document.getElementById('furiganaLabel');
-    const useFurigana = document.getElementById('useFurigana');
-    
-    if (furiganaLabel) {
-        furiganaLabel.style.display = isChecked ? 'none' : 'inline-flex';
-    }
-    if (isChecked && useFurigana) {
-        useFurigana.checked = false;
-    }
 }
 
 let mvItemId = 0;
@@ -2557,6 +3288,7 @@ function addMvVersionItem() {
         <span class="drag-handle">☰</span>
         <input type="text" class="mv-version" placeholder="版本名（如：本家Remix）" data-field="mvVersion">
         <input type="text" class="mv-id" placeholder="BV号" data-field="mvId">
+        <input type="text" class="mv-extra-params" placeholder="额外参数（可选，如 page=2）" data-field="mvExtraParams">
         <button type="button" class="btn-remove" onclick="removeMvItem(${itemId})">×</button>
     `;
     
@@ -2618,10 +3350,12 @@ function getMvData() {
         const isOriginal = item.classList.contains('mv-item-original');
         const versionInput = item.querySelector('[data-field="mvVersion"]');
         const idInput = item.querySelector('[data-field="mvId"]');
+        const extraParamsInput = item.querySelector('[data-field="mvExtraParams"]');
         
         const version = isOriginal ? '原曲' : (versionInput ? versionInput.value.trim() : '');
         const id = idInput ? idInput.value.trim() : '';
-        mvData.push({ version, id, isOriginal });
+        const extraParams = extraParamsInput ? extraParamsInput.value.trim() : '';
+        mvData.push({ version, id, isOriginal, extraParams });
     });
     
     return mvData;
@@ -2679,7 +3413,16 @@ function addOtherSubmissionItem() {
                     </label>
                 </div>
                 <div class="form-group other-submission-final-view-group" data-final-view-group style="display: none; flex: 1;">
-                    <input type="text" class="other-submission-final-view" data-field="final-view" placeholder="最终播放数">
+                    <div class="other-submission-final-view-row">
+                        <select class="other-submission-final-view-key" data-field="final-view-key" title="播放数参数名">
+                            <option value="再生">再生</option>
+                            <option value="count">count</option>
+                        </select>
+                        <input type="text" class="other-submission-final-view" data-field="final-view" placeholder="最终播放数">
+                    </div>
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <input type="text" class="other-submission-extra-class" data-field="extra-class" placeholder="卡片额外 class（可选）">
                 </div>
             </div>
             <div class="other-submission-row">
@@ -2688,6 +3431,11 @@ function addOtherSubmissionItem() {
                         <input type="date" class="other-submission-date-picker" data-field="date-picker" lang="zh-CN">
                         <input type="text" class="other-submission-date" data-field="date" placeholder="20070831">
                     </div>
+                </div>
+            </div>
+            <div class="other-submission-row">
+                <div class="form-group" style="flex: 1;">
+                    <textarea class="other-submission-extra-params" data-field="extra-params" rows="2" placeholder="额外卡片参数（可选，每行一项，如 count=130,000+ 或 foo=bar）"></textarea>
                 </div>
             </div>
         </div>
@@ -2784,13 +3532,19 @@ function getOtherSubmissionsData() {
         const version = item.querySelector('[data-field="version"]')?.value || '';
         const deleted = item.querySelector('[data-field="deleted"]')?.checked || false;
         const finalView = item.querySelector('[data-field="final-view"]')?.value || '';
+        const finalViewKey = item.querySelector('[data-field="final-view-key"]')?.value || '再生';
+        const extraClass = item.querySelector('[data-field="extra-class"]')?.value.trim() || '';
+        const extraParams = item.querySelector('[data-field="extra-params"]')?.value || '';
         submissions.push({
             platform,
             id,
             date,
             version,
             deleted,
-            finalView
+            finalView,
+            finalViewKey,
+            extraClass,
+            extraParams
         });
     });
     return submissions;
@@ -2832,7 +3586,7 @@ function addStaffItem(defaultRole = '') {
             <option value="曲绘" ${selectedRole === '曲绘' ? 'selected' : ''}>曲绘</option>
             <option value="其他" ${selectedRole === '其他' ? 'selected' : ''}>其他</option>
         </select>
-        <input type="text" class="staff-role-other" placeholder="输入职位" data-field="roleOther" style="display: none; width: 100px;">
+        <input type="text" class="staff-role-other" placeholder="输入职位" data-field="roleOther" style="display: none;">
         <input type="text" class="staff-name" placeholder="名称" data-field="name">
         <div class="staff-options">
             <label class="checkbox-label">
@@ -2933,9 +3687,23 @@ function getStaffData() {
 
 function formatNumberWithCommas(num) {
     if (!num) return '';
-    const n = num.toString().replace(/[^\d]/g, '');
-    if (!n) return num;
-    return parseInt(n).toLocaleString();
+    const text = String(num).trim();
+    if (!text) return '';
+    // 纯数字（可带千位分隔符）才重新格式化；123.92万、1507+ 等带单位/后缀写法保持原样
+    if (!/^\d{1,3}(?:,\d{3})*$|^\d+$/.test(text)) return text;
+    return parseInt(text.replace(/,/g, ''), 10).toLocaleString();
+}
+
+function formatBilibiliVideoTemplate(id, extraParams) {
+    const trimmedId = (id || '').trim();
+    if (!trimmedId) return '';
+    const params = (extraParams || '').trim().replace(/^\|+/, '');
+    return `{{BilibiliVideo|id=${trimmedId}${params ? `|${params}` : ''}}}`;
+}
+
+function buildDeletedCardClass(extraClass) {
+    const extra = (extraClass || '').trim();
+    return extra ? `deleted ${extra}` : 'deleted';
 }
 
 function initDatePickers() {
@@ -2971,18 +3739,18 @@ function initDatePickers() {
     });
 }
 
-function toggleImageCreatorType() {
+function toggleImageInfoMode() {
     const illustratorGroup = document.getElementById('illustratorGroup');
     const animatorGroup = document.getElementById('animatorGroup');
-    const selectedType = document.querySelector('input[name="imageCreatorType"]:checked').value;
-    
-    if (selectedType === 'illustrator') {
-        illustratorGroup.style.display = 'block';
-        animatorGroup.style.display = 'none';
-    } else {
-        illustratorGroup.style.display = 'none';
-        animatorGroup.style.display = 'block';
-    }
+    const customGroup = document.getElementById('customImageInfoGroup');
+    const mode = document.getElementById('imageInfoMode')?.value || 'illustrator';
+    if (illustratorGroup) illustratorGroup.style.display = mode === 'illustrator' ? 'block' : 'none';
+    if (animatorGroup) animatorGroup.style.display = mode === 'animator' ? 'block' : 'none';
+    if (customGroup) customGroup.style.display = mode === 'custom' ? 'block' : 'none';
+}
+
+function toggleImageCreatorType() {
+    toggleImageInfoMode();
 }
 
 function toggleChineseSongHint() {
@@ -3016,45 +3784,66 @@ function toggleVocaloidCollection() {
 
 function syncFormUI() {
     toggleEnglishNameField();
+    updateTitleReplacementUI();
+    toggleCustomIntro(false, false);
+    updateSongNameCustomStatus();
+    toggleLyricsTemplateOptions();
     toggleCustomColor();
     togglePostTextCredit();
-    toggleImageCreatorType();
+    toggleImageInfoMode();
     toggleSongLanguageOther();
     toggleSongTypeOther();
     toggleOtherNationality();
     toggleVocaloidCollection();
     toggleTranslatorUser();
-    toggleLyricsLanguage();
     togglePlatformInputs();
     toggleAlbumSongMode();
     ['nnd', 'bb', 'yt'].forEach(platform => toggleDeletedFinalView(platform));
     toggleAlbumReleaseDate();
+    toggleTabsMode();
+    toggleRemoveReferencesOption();
     updateLyricsLineCount();
 }
 
 function updateLyricsLineCount() {
-    const original = document.getElementById('lyricsOriginal').value;
-    const translated = document.getElementById('lyricsTranslated').value;
-    
-    const originalLines = original.trim() ? original.trim().split('\n').length : 0;
-    const translatedLines = translated.trim() ? translated.trim().split('\n').length : 0;
-    
+    const originalEl = document.getElementById('lyricsOriginal');
+    const translatedEl = document.getElementById('lyricsTranslated');
+    const photransEl = document.getElementById('lyricsPhotrans');
+    const templateEl = document.getElementById('lyricsTemplate');
+    const original = originalEl ? originalEl.value : '';
+    const translated = translatedEl ? translatedEl.value : '';
+    const photrans = photransEl ? photransEl.value : '';
+    const countLines = text => text.trim() ? text.trim().split(/\r?\n/).length : 0;
+    const originalLines = countLines(original);
+    const translatedLines = countLines(translated);
+    const photransLines = countLines(photrans);
+
     const originalCountEl = document.getElementById('originalLineCount');
     const translatedCountEl = document.getElementById('translatedLineCount');
+    const photransCountEl = document.getElementById('photransLineCount');
     const warningBox = document.getElementById('lyricsLineWarning');
     const warningText = document.getElementById('lyricsLineWarningText');
-    
-    originalCountEl.textContent = originalLines > 0 ? `(${originalLines}行)` : '';
-    translatedCountEl.textContent = translatedLines > 0 ? `(${translatedLines}行)` : '';
-    
-    if (originalLines > 0 && translatedLines > 0 && originalLines !== translatedLines) {
-        originalCountEl.classList.add('error');
-        translatedCountEl.classList.add('error');
+
+    [originalCountEl, translatedCountEl, photransCountEl].forEach(el => {
+        if (!el) return;
+        el.classList.remove('error');
+    });
+    if (originalCountEl) originalCountEl.textContent = originalLines > 0 ? `(${originalLines}行)` : '';
+    if (translatedCountEl) translatedCountEl.textContent = translatedLines > 0 ? `(${translatedLines}行)` : '';
+    if (photransCountEl) photransCountEl.textContent = photransLines > 0 ? `(${photransLines}行)` : '';
+
+    const isRoma = templateEl && templateEl.value === 'LyricsKai/Roma';
+    const counts = [];
+    if (originalLines > 0) counts.push({ label: '原文', count: originalLines, el: originalCountEl });
+    if (translatedLines > 0) counts.push({ label: '译文', count: translatedLines, el: translatedCountEl });
+    if (isRoma && photransLines > 0) counts.push({ label: '罗马字', count: photransLines, el: photransCountEl });
+
+    const mismatch = counts.length > 1 && counts.some(item => item.count !== counts[0].count);
+    if (mismatch) {
+        counts.forEach(item => { if (item.el) item.el.classList.add('error'); });
         warningBox.style.display = 'flex';
-        warningText.textContent = `原文与译文行数不一致：原文${originalLines}行，译文${translatedLines}行`;
+        warningText.textContent = `歌词行数不一致：${counts.map(item => `${item.label}${item.count}行`).join('，')}`;
     } else {
-        originalCountEl.classList.remove('error');
-        translatedCountEl.classList.remove('error');
         warningBox.style.display = 'none';
     }
 }
@@ -3071,7 +3860,33 @@ function getCheckboxValue(id) {
 
 function applyLjTemplate(text, shouldApply) {
     if (!text) return '';
-    return shouldApply ? `{{lj|${text}}}` : text;
+    if (!shouldApply) return text;
+    return text.includes('=') ? `{{lj|1=${text}}}` : `{{lj|${text}}}`;
+}
+
+function containsTopLevelEquals(text) {
+    const value = text === undefined || text === null ? '' : String(text);
+    let depth = 0;
+    for (let i = 0; i < value.length; i++) {
+        const ch = value[i];
+        if (ch === '{' && value[i + 1] === '{') {
+            depth++;
+            i++;
+            continue;
+        }
+        if (ch === '}' && value[i + 1] === '}') {
+            depth = Math.max(0, depth - 1);
+            i++;
+            continue;
+        }
+        if (ch === '=' && depth === 0) return true;
+    }
+    return false;
+}
+
+function formatPositionalParamValue(text) {
+    const value = text === undefined || text === null ? '' : String(text);
+    return containsTopLevelEquals(value) ? `1=${value}` : value;
 }
 
 function parseDateParts(value) {
@@ -3126,7 +3941,7 @@ function generateWikiText() {
 
     const imageName = getFormValue('imageName');
     const customColor = getCustomColorValue();
-    const imageCreatorType = document.querySelector('input[name="imageCreatorType"]:checked').value;
+    const imageInfoMode = getFormValue('imageInfoMode') || 'illustrator';
     const illustratorName = getFormValue('illustratorName');
     const animatorName = getFormValue('animatorName');
     const illustratorNameLj = getCheckboxValue('illustratorNameLj');
@@ -3195,10 +4010,12 @@ function generateWikiText() {
     const translationSourceName = getFormValue('translationSourceName');
     const lyricsOriginal = getFormValue('lyricsOriginal');
     const lyricsTranslated = getFormValue('lyricsTranslated');
+    const lyricsPhotrans = getFormValue('lyricsPhotrans');
+    const lyricsRestoreBK = getCheckboxValue('lyricsRestoreBK');
     const lyricsTemplate = getFormValue('lyricsTemplate') || 'LyricsKai';
     const lyricsAdvancedParams = getAdvancedParamsData('lyrics');
     const lyricsTemplateParams = lyricsAdvancedParams.filter(param => !param.key.startsWith('__'));
-    const outputPhotransButton = getAdvancedParamValue('lyrics', '__photransButton', '') === '1';
+    const photransButtonOption = (getAdvancedParamValue('lyrics', '__photransButton', '') || '').trim();
     const useFurigana = getCheckboxValue('useFurigana');
     const mvData = getMvData().filter(mv => mv.id);
 
@@ -3207,6 +4024,22 @@ function generateWikiText() {
     const vocaloidCollectionRank = getFormValue('vocaloidCollectionRank');
     const humanVersion = getFormValue('humanVersion');
     const extraIntro = getFormValue('extraIntro');
+    const producerRawMarkup = getFormValue('producerRawMarkup');
+    const customImageInfo = getFormValue('customImageInfo');
+    const nndClassExtra = getFormValue('nndClassExtra');
+    const bbClassExtra = getFormValue('bbClassExtra');
+    const ytClassExtra = getFormValue('ytClassExtra');
+    const bilibiliVideoExtraParams = getFormValue('bilibiliVideoExtraParams');
+    const songboxAdvancedParams = getAdvancedParamsData('songbox');
+    const useTabsMode = getCheckboxValue('useTabsMode');
+    const tabsTemplateStyle = getFormValue('tabsTemplateStyle') || 'tabs';
+    const tabsPrimaryLabel = getFormValue('tabsPrimaryLabel');
+    const tabsExtraParams = getFormValue('tabsExtraParams');
+    const tabsVersions = getTabsVersionsData();
+    const tabsLeadPlacement = getFormValue('tabsLeadPlacement') || 'inside';
+    const tabsPostTextPlacement = getFormValue('tabsPostTextPlacement') || 'outside';
+    const topTemplates = getTopTemplatesData();
+    const removeReferencesSection = getCheckboxValue('removeReferencesSection') && !hasGeneratedReferences();
 
     const additionalTemplates = getAdditionalTemplatesData();
     const additionalCategories = getAdditionalCategoriesData();
@@ -3214,14 +4047,9 @@ function generateWikiText() {
     const songNameOriginalLj = getCheckboxValue('songNameOriginalLj');
     const producerNameLj = getCheckboxValue('producerNameLj');
     
-    const producerItems = [];
-    if (producerName) {
-        producerItems.push({ name: producerName, entryName: producerEntryName, lj: producerNameLj });
-    }
-    getProducerData().forEach(producer => producerItems.push(producer));
-    const producerLinks = producerItems.map(producer => formatProducerLink(producer.name, producer.entryName, producer.lj)).filter(Boolean);
-    const producerLink = producerLinks.join('&');
-    const producerDisplayLink = producerLinks.join('与');
+    const producerLinks = buildProducerLinksFromForm(producerRawMarkup);
+    const producerLink = producerLinks.join('、');
+    const producerDisplayLink = producerLinks.join('、');
 
     const isAlbumSong = getCheckboxValue('isAlbumSong');
     const music163Link = getFormValue('music163Link');
@@ -3275,13 +4103,23 @@ function generateWikiText() {
 
     let wikiText = '';
 
-    if (songNameOriginalLj) {
-        wikiText += `{{标题替换|{{lj|${songNameOriginal}}}}}\n`;
+    const titleReplacementMode = getFormValue('titleReplacement') || 'none';
+    if (titleReplacementMode === 'original' && songNameOriginal) {
+        wikiText += `{{标题替换|${formatPositionalParamValue(applyLjTemplate(songNameOriginal, songNameOriginalLj))}}}\n`;
+    } else if (titleReplacementMode === 'english' && songNameEnglish) {
+        wikiText += `{{标题替换|${formatPositionalParamValue(songNameEnglish)}}}\n`;
     }
 
-    const allEngines = vocalistData.map(v => v.engine).filter(e => e);
-    const uniqueEngines = [...new Set(allEngines.join('、').split(/[、,，]/).map(e => e.trim()).filter(e => e))];
-    const engineParts = uniqueEngines;
+    if (topTemplates.length > 0) {
+        topTemplates.forEach(template => {
+            const templateName = (template.name || '').trim();
+            if (!templateName) return;
+            const extraParams = (template.params || '').trim().replace(/^\|+/, '');
+            wikiText += extraParams ? `{{${templateName}|${extraParams}}}\n` : `{{${templateName}}}\n`;
+        });
+    }
+
+    const engineParts = getUniqueEngineParts(vocalistData);
     const engineParam = engineParts.join('|');
     
     let rankParams = '';
@@ -3289,46 +4127,52 @@ function generateWikiText() {
     if (brank) rankParams += `|brank=${brank}`;
     if (yrank) rankParams += `|yrank=${yrank}`;
     
-    if (nrank || brank || yrank) {
-        wikiText += `{{虚拟歌手歌曲荣誉题头|${engineParam}${rankParams}}}\n`;
-    }
+    const honorBlock = (nrank || brank || yrank)
+        ? `{{虚拟歌手歌曲荣誉题头|${engineParam}${rankParams}}}\n`
+        : '';
 
-    wikiText += `{{VOCALOID_Songbox\n`;
-    
+    const songboxParamsMap = new Map();
+    const songboxParamOrder = [];
+    const setSongboxParam = (key, value) => {
+        if (!key) return;
+        if (!songboxParamsMap.has(key)) songboxParamOrder.push(key);
+        songboxParamsMap.set(key, value === undefined || value === null ? '' : String(value));
+    };
+
     if (imageName) {
-        wikiText += `|image = ${imageName}\n`;
+        setSongboxParam('image', imageName);
     }
 
     let imageInfo = '';
-    if (imageCreatorType === 'illustrator' && illustratorName) {
+    if (imageInfoMode === 'custom') {
+        imageInfo = customImageInfo;
+    } else if (imageInfoMode === 'illustrator' && illustratorName) {
         const formattedIllustrator = applyLjTemplate(illustratorName, illustratorNameLj);
         imageInfo = `Illustration by ${formattedIllustrator}`;
-    } else if (imageCreatorType === 'animator' && animatorName) {
+    } else if (imageInfoMode === 'animator' && animatorName) {
         const formattedAnimator = applyLjTemplate(animatorName, animatorNameLj);
         imageInfo = `Movie by ${formattedAnimator}`;
     }
     if (imageInfo) {
-        wikiText += `|图片信息 = ${imageInfo}\n`;
+        setSongboxParam('图片信息', imageInfo);
     }
 
     if (customColor) {
-        wikiText += `|颜色 = ${customColor}\n`;
+        setSongboxParam('颜色', customColor);
     }
 
     const vocalistNamesSongboxDisplay = formatVocalistNamesSongboxDisplay(vocalistData);
     const vocalistNamesIntroDisplay = formatVocalistNamesDisplay(vocalistData);
-    wikiText += `|演唱 = ${vocalistNamesSongboxDisplay}\n`;
+    setSongboxParam('演唱', vocalistNamesSongboxDisplay);
 
-    let songNameDisplay = applyLjTemplate(songNameOriginal, songNameOriginalLj);
-    if (songNameEnglish) {
-        songNameDisplay += `<br>${songNameEnglish}`;
+    const customSongNameMarkup = getFormValue('customSongNameMarkup');
+    if (customSongNameMarkup) {
+        setSongboxParam('歌曲名称', customSongNameMarkup);
+    } else {
+        setSongboxParam('歌曲名称', getAutoSongNameDisplay());
     }
-    if (songNameTranslated) {
-        songNameDisplay += `<br>${songNameTranslated}`;
-    }
-    wikiText += `|歌曲名称 = ${songNameDisplay}\n`;
 
-    wikiText += `|P主 = ${producerLink}\n`;
+    setSongboxParam('P主', producerLink);
 
     const postCards = [];
 
@@ -3353,36 +4197,36 @@ function generateWikiText() {
     }
 
     if (useUnifiedPostTime) {
-        wikiText += `|投稿时间 = ${unifiedPostTimeISO}\n`;
+        setSongboxParam('投稿时间', unifiedPostTimeISO);
     }
 
     if (useNiconico && nndId && !nndDeleted) {
-        wikiText += `|nnd_id = ${nndId}\n`;
+        setSongboxParam('nnd_id', nndId);
     }
     if (useNiconico && nndDate && !useUnifiedPostTime && !nndDeleted) {
-        wikiText += `|nnd_date = ${nndDateISO}\n`;
+        setSongboxParam('nnd_date', nndDateISO);
     }
 
     if (useBilibili && bbId && !bbDeleted) {
-        wikiText += `|bb_id = ${bbId}\n`;
+        setSongboxParam('bb_id', bbId);
     }
     if (useBilibili && bbDate && !useUnifiedPostTime && !bbDeleted) {
-        wikiText += `|bb_date = ${bbDateISO}\n`;
+        setSongboxParam('bb_date', bbDateISO);
     }
 
     if (useYouTube && ytId && !ytDeleted) {
-        wikiText += `|yt_id = ${ytId}\n`;
+        setSongboxParam('yt_id', ytId);
     }
     if (useYouTube && ytDate && !useUnifiedPostTime && !ytDeleted) {
-        wikiText += `|yt_date = ${ytDateISO}\n`;
+        setSongboxParam('yt_date', ytDateISO);
     }
 
     if (useNiconico && nndId && nndDeleted) {
         let card = `{{VOCALOID Songbox/card|nnd|${nndId}|${nndDateISO}`;
         if (nndFinalView) {
-            card += `|再生=${formatNumberWithCommas(nndFinalView)}|class=deleted`;
+            card += `|再生=${formatNumberWithCommas(nndFinalView)}|class=${buildDeletedCardClass(nndClassExtra)}`;
         } else {
-            card += `|class=deleted`;
+            card += `|class=${buildDeletedCardClass(nndClassExtra)}`;
         }
         card += `}}`;
         postCards.push(card);
@@ -3391,9 +4235,9 @@ function generateWikiText() {
     if (useBilibili && bbId && bbDeleted) {
         let card = `{{VOCALOID Songbox/card|bb|${bbId}|${bbDateISO}`;
         if (bbFinalView) {
-            card += `|再生=${formatNumberWithCommas(bbFinalView)}|class=deleted`;
+            card += `|再生=${formatNumberWithCommas(bbFinalView)}|class=${buildDeletedCardClass(bbClassExtra)}`;
         } else {
-            card += `|class=deleted`;
+            card += `|class=${buildDeletedCardClass(bbClassExtra)}`;
         }
         card += `}}`;
         postCards.push(card);
@@ -3402,9 +4246,9 @@ function generateWikiText() {
     if (useYouTube && ytId && ytDeleted) {
         let card = `{{VOCALOID Songbox/card|yt|${ytId}|${ytDateISO}`;
         if (ytFinalView) {
-            card += `|再生=${formatNumberWithCommas(ytFinalView)}|class=deleted`;
+            card += `|再生=${formatNumberWithCommas(ytFinalView)}|class=${buildDeletedCardClass(ytClassExtra)}`;
         } else {
-            card += `|class=deleted`;
+            card += `|class=${buildDeletedCardClass(ytClassExtra)}`;
         }
         card += `}}`;
         postCards.push(card);
@@ -3416,141 +4260,216 @@ function generateWikiText() {
             card += `|${submission.version}`;
         }
         if (submission.finalView && submission.deleted) {
-            card += `|再生=${formatNumberWithCommas(submission.finalView)}`;
+            card += `|${submission.finalViewKey || '再生'}=${formatNumberWithCommas(submission.finalView)}`;
         }
         if (submission.deleted) {
-            card += `|class=deleted`;
+            card += `|class=${buildDeletedCardClass(submission.extraClass)}`;
         }
+        (submission.extraParams || '').split(/\r?\n/).map(line => line.trim().replace(/^\|+/, '')).filter(Boolean).forEach(line => {
+            card += `|${line}`;
+        });
         card += `}}`;
         postCards.push(card);
     });
 
     if (postCards.length > 0) {
-        wikiText += `|投稿 = ${postCards.join('')}\n`;
+        setSongboxParam('投稿', postCards.join(''));
     }
 
-    if (isAlbumSong && albumName) {
+    if (albumName) {
         let allAlbums = [{ name: albumName, lj: albumNameLj }];
         if (otherAlbums && otherAlbums.length > 0) {
             allAlbums = allAlbums.concat(otherAlbums);
         }
-        
-        const albumParam = formatAlbumList(allAlbums);
-        wikiText += `|收录专辑 = ${albumParam}\n`;
+        setSongboxParam('收录专辑', formatAlbumList(allAlbums));
     }
 
-    wikiText += `}}\n`;
+    songboxAdvancedParams.forEach(param => {
+        if (!param || !param.key || param.key.startsWith('__')) return;
+        setSongboxParam(param.key, param.value);
+    });
 
+    const buildSongboxFromState = (paramMap, paramOrder) => {
+        let block = `{{VOCALOID_Songbox\n`;
+        paramOrder.forEach(key => {
+            block += `|${key} = ${paramMap.get(key)}\n`;
+        });
+        block += `}}\n`;
+        return block;
+    };
+
+    const songboxBlock = buildSongboxFromState(songboxParamsMap, songboxParamOrder);
+
+    let postTextBlock = '';
     if (postTextOriginal || postTextTranslated) {
         let formattedPostTextOriginal;
         if (postTextIsMultiline && postTextOriginalLj) {
-            formattedPostTextOriginal = `{{ljd|${postTextOriginal}}}`;
+            formattedPostTextOriginal = `{{ljd|${formatPositionalParamValue(postTextOriginal)}}}`;
         } else {
             formattedPostTextOriginal = applyLjTemplate(postTextOriginal, postTextOriginalLj);
         }
-        let postTextCredit;
-        if (postTextCreditType === 'producerLj') {
-            postTextCredit = `{{lj|${producerName}}}投稿文`;
-        } else if (postTextCreditType === 'plain') {
-            postTextCredit = '投稿文';
-        } else if (postTextCreditType === 'custom') {
-            postTextCredit = postTextCreditCustom || `${producerName}投稿文`;
-        } else {
-            postTextCredit = `${producerName}投稿文`;
-        }
-        wikiText += `{{Cquote|${formattedPostTextOriginal}`;
-        if (postTextTranslated) {
-            wikiText += `\n----\n${postTextTranslated}`;
-        }
-        wikiText += `|${postTextCredit}}}\n`;
-    }
-
-    wikiText += `\n《'''${applyLjTemplate(songNameOriginal, songNameOriginalLj)}'''》`;
-    if (songNameTranslated) {
-        wikiText += `（${songNameTranslated}）`;
-    }
-
-    // 简介中通常不体现 New Type 引擎，仅保留简介中的“初音未来 NT”歌姬名写法
-    const introEngineParts = engineParts.filter(e => !isNewTypeEngine(e));
-    const engineDisplay = introEngineParts.map(e => `[[${e}]]`).join('和');
-
-    if (isAlbumSong) {
-        // 专辑曲模式：《'''歌名'''》是[[P主]]于发行日期发售的专辑《'''专辑名'''》的收录曲目，由[[歌姬]]演唱。
-        const albumDisplay = applyLjTemplate(albumName, albumNameLj);
-        wikiText += `是${producerDisplayLink}于${albumReleaseDate}发售的${engineDisplay}专辑《'''${albumDisplay}'''》的收录曲目，由${vocalistNamesIntroDisplay}演唱。`;
-        
-        if (otherAlbums && otherAlbums.length > 0) {
-            const otherAlbumsText = formatAlbumList(otherAlbums);
-            wikiText += `也被收录于专辑${otherAlbumsText}中。`;
-        }
-        wikiText += '\n';
-    } else {
-            // 非专辑曲模式
-            wikiText += `是${producerDisplayLink}`;
-
-            const postDates = [];
-            const postSites = [];
-            
-            if (useNiconico && nndId) {
-                postDates.push({ date: nndDate, site: 'niconico' });
-                postSites.push('niconico');
-            }
-            if (useYouTube && ytId) {
-                postDates.push({ date: ytDate, site: 'YouTube' });
-                postSites.push('YouTube');
-            }
-            if (useBilibili && bbId) {
-                postDates.push({ date: bbDate, site: 'bilibili' });
-                postSites.push('bilibili');
-            }
-
-            if (postDates.length > 0) {
-                if (useUnifiedPostTime) {
-                    wikiText += `于${unifiedPostTime}投稿至[[${postSites.join(']]、[[')}]]的`;
-                } else {
-                    if (postDates[0].date) {
-                        wikiText += `于`;
-                    }
-                    postDates.forEach((item, index) => {
-                        if (index > 0) wikiText += '、';
-                        wikiText += item.date ? `${item.date}投稿至[[${item.site}]]` : `投稿至[[${item.site}]]`;
-                    });
-                    wikiText += '的';
-                }
+        let postTextCreditSuffix = '';
+        if (postTextCreditType !== 'none') {
+            let postTextCredit;
+            if (postTextCreditType === 'producerLj') {
+                postTextCredit = `${applyLjTemplate(producerName, true)}投稿文`;
+            } else if (postTextCreditType === 'plain') {
+                postTextCredit = '投稿文';
+            } else if (postTextCreditType === 'custom') {
+                postTextCredit = postTextCreditCustom || `${producerName}投稿文`;
             } else {
-                wikiText += `投稿的`;
+                postTextCredit = `${producerName}投稿文`;
             }
-
-            wikiText += `${engineDisplay}${songLanguage}${songType}歌曲，由${vocalistNamesIntroDisplay}演唱`;
-
-        if (albumName) {
-            let allAlbums = [{ name: albumName, lj: albumNameLj }];
-            if (otherAlbums && otherAlbums.length > 0) {
-                allAlbums = allAlbums.concat(otherAlbums);
-            }
-            const albumText = formatAlbumList(allAlbums);
-            wikiText += `，并被收录于${albumText}中`;
+            postTextCreditSuffix = containsTopLevelEquals(postTextCredit) ? `|2=${postTextCredit}` : `|${postTextCredit}`;
         }
-        wikiText += `。\n`;
+        let cquoteBody = formattedPostTextOriginal;
+        if (postTextTranslated) {
+            cquoteBody += `\n----\n${postTextTranslated}`;
+        }
+        postTextBlock += `{{Cquote|${formatPositionalParamValue(cquoteBody)}${postTextCreditSuffix}}}\n`;
     }
+
+    const postDatesForLead = [];
+    if (!isAlbumSong) {
+        if (useNiconico && nndId) {
+            postDatesForLead.push({ date: nndDate, site: 'niconico' });
+        }
+        if (useYouTube && ytId) {
+            postDatesForLead.push({ date: ytDate, site: 'YouTube' });
+        }
+        if (useBilibili && bbId) {
+            postDatesForLead.push({ date: bbDate, site: 'bilibili' });
+        }
+    }
+
+    const mechanicalLeadFirstParagraph = buildLeadFirstParagraphFromContext({
+        songNameOriginal,
+        songNameOriginalLj,
+        songNameTranslated,
+        producerDisplayLink,
+        vocalistNamesIntroDisplay,
+        engineParts,
+        isAlbumSong,
+        albumName,
+        albumNameLj,
+        albumReleaseDate,
+        otherAlbums,
+        postDates: postDatesForLead,
+        songLanguage,
+        songType
+    });
+    const customIntroEnabled = getCheckboxValue('customIntroEnabled');
+    const customIntroText = getFormValue('customIntroText');
+    const leadFirstParagraph = (customIntroEnabled && customIntroText) ? customIntroText : mechanicalLeadFirstParagraph;
+    let leadBlock = `
+${leadFirstParagraph}
+`;
 
     if (extraIntro) {
         const extraIntroParagraphs = extraIntro.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
         if (extraIntroParagraphs.length > 0) {
-            wikiText += `\n${extraIntroParagraphs.join('\n\n')}\n`;
+            leadBlock += `\n${extraIntroParagraphs.join('\n\n')}\n`;
         }
     }
 
     if (participateVocaloidCollection && vocaloidCollectionSeason) {
-        wikiText += `\n本曲参与了[[The VOCALOID Collection|${applyLjTemplate('ボカコレ' + vocaloidCollectionSeason, true)}]]活动`;
+        leadBlock += `\n本曲参与了[[The VOCALOID Collection|${applyLjTemplate('ボカコレ' + vocaloidCollectionSeason, true)}]]活动`;
         if (vocaloidCollectionRank) {
-            wikiText += `并获得${vocaloidCollectionRank}`;
+            leadBlock += `并获得${vocaloidCollectionRank}`;
         }
-        wikiText += `。\n`;
+        leadBlock += `。\n`;
     }
 
     if (humanVersion) {
-        wikiText += `\n另有由${humanVersion}演唱的人声本家。\n`;
+        leadBlock += `\n另有由${humanVersion}演唱的人声本家。\n`;
+    }
+
+    let tabsBlock = '';
+    if (useTabsMode) {
+        const tabEntries = [];
+        const mainParts = [];
+        if (honorBlock.trim()) mainParts.push(honorBlock.trim());
+        mainParts.push(songboxBlock.trim());
+        if (tabsPostTextPlacement === 'inside' && postTextBlock.trim()) mainParts.push(postTextBlock.trim());
+        if (tabsLeadPlacement === 'inside' && leadBlock.trim()) mainParts.push(leadBlock.trim());
+        tabEntries.push({ label: tabsPrimaryLabel || '版本1', content: mainParts.join('\n\n') });
+
+        tabsVersions.forEach(version => {
+            const parts = [];
+            if (version.honor) parts.push(version.honor.trim());
+            const versionParamsMap = new Map(songboxParamsMap);
+            const versionParamOrder = [...songboxParamOrder];
+            const setVersionParam = (key, value) => {
+                if (!key || value === undefined || value === null || String(value).trim() === '') return;
+                if (!versionParamsMap.has(key)) versionParamOrder.push(key);
+                versionParamsMap.set(key, String(value));
+            };
+            if (version.image) setVersionParam('image', version.image);
+            if (version.imageInfo) setVersionParam('图片信息', version.imageInfo);
+            if (version.color) setVersionParam('颜色', version.color);
+            if (version.vocalist) setVersionParam('演唱', version.vocalist);
+            if (version.songName) setVersionParam('歌曲名称', version.songName);
+            if (version.producer) setVersionParam('P主', version.producer);
+            if (version.submissionCards) setVersionParam('投稿', version.submissionCards);
+            (version.extraParams || '').split(/\r?\n/).forEach(line => {
+                const trimmed = line.trim();
+                if (!trimmed) return;
+                const eqIndex = trimmed.indexOf('=');
+                if (eqIndex > 0) {
+                    const key = trimmed.slice(0, eqIndex).trim();
+                    const value = trimmed.slice(eqIndex + 1).trim();
+                    if (!key) return;
+                    if (!value) {
+                        if (versionParamsMap.has(key)) {
+                            versionParamsMap.delete(key);
+                            const orderIndex = versionParamOrder.indexOf(key);
+                            if (orderIndex >= 0) versionParamOrder.splice(orderIndex, 1);
+                        }
+                    } else {
+                        setVersionParam(key, value);
+                    }
+                }
+            });
+            parts.push(buildSongboxFromState(versionParamsMap, versionParamOrder).trim());
+            if (tabsPostTextPlacement === 'inside' && version.postText) {
+                parts.push(version.postText.trim());
+            }
+            if (version.intro) parts.push(version.intro.trim());
+            tabEntries.push({ label: version.label || `版本${tabEntries.length + 1}`, content: parts.join('\n\n') });
+        });
+
+        tabsBlock += `{{${tabsTemplateStyle}\n`;
+        if (tabsExtraParams) {
+            tabsExtraParams.split(/\r?\n/).map(line => line.trim().replace(/^\|+/, '')).filter(Boolean).forEach(line => {
+                tabsBlock += `|${line}\n`;
+            });
+        }
+        tabEntries.forEach((entry, index) => {
+            const number = index + 1;
+            if (tabsTemplateStyle === 'tabs/core') {
+                tabsBlock += `|label${number}=${entry.label}\n|text${number}=\n${entry.content}\n`;
+            } else {
+                tabsBlock += `|bt${number}=${entry.label}\n|tab${number}=\n${entry.content}\n`;
+            }
+        });
+        tabsBlock += `}}\n`;
+    }
+
+    if (useTabsMode) {
+        wikiText += tabsBlock;
+        wikiText += formatExtraSections(extraSections, 'beforeLead');
+        if (tabsPostTextPlacement !== 'inside') {
+            wikiText += postTextBlock;
+        }
+        if (tabsLeadPlacement === 'outside') {
+            wikiText += leadBlock;
+        }
+    } else {
+        wikiText += honorBlock;
+        wikiText += songboxBlock;
+        wikiText += formatExtraSections(extraSections, 'beforeLead');
+        wikiText += postTextBlock;
+        wikiText += leadBlock;
     }
 
     wikiText += formatExtraSections(extraSections, 'afterLead');
@@ -3558,19 +4477,40 @@ function generateWikiText() {
     wikiText += `\n== 歌曲 ==\n`;
 
     if (staffData.length > 0) {
-        const staffMap = {};
+        const staffGroups = [];
+        const staffGroupMap = new Map();
         staffData.forEach(staff => {
-            if (!staffMap[staff.name]) {
-                staffMap[staff.name] = {
-                    roles: [],
-                    lj: staff.lj
-                };
+            const role = (staff.role || '').trim();
+            if (!role) return;
+            let group = staffGroupMap.get(role);
+            if (!group) {
+                group = { role, members: [] };
+                staffGroupMap.set(role, group);
+                staffGroups.push(group);
             }
-            staffMap[staff.name].roles.push(staff.role);
-            staffMap[staff.name].lj = staffMap[staff.name].lj || staff.lj;
+            group.members.push({ name: staff.name, lj: !!staff.lj });
         });
 
-        const uniqueStaffCount = Object.keys(staffMap).length;
+        const formatStaffListMembers = (members) => {
+            const segments = [];
+            (members || []).forEach(member => {
+                const name = (member.name || '').trim();
+                if (!name) return;
+                const lj = !!member.lj;
+                const last = segments[segments.length - 1];
+                if (last && last.lj === lj) {
+                    last.names.push(name);
+                } else {
+                    segments.push({ lj, names: [name] });
+                }
+            });
+            return segments.map(segment => {
+                const joined = segment.names.join('<br/>');
+                return segment.lj ? applyLjTemplate(joined, true) : joined;
+            }).join('<br/>');
+        };
+
+        const uniqueStaffCount = new Set(staffData.map(staff => staff.name)).size;
         const useHideTemplate = introHideMode === 'always' ? true : (introHideMode === 'never' ? false : uniqueStaffCount > 5);
 
         let staffContent = `{{VOCALOID Songbox Introduction\n`;
@@ -3579,13 +4519,11 @@ function generateWikiText() {
         });
         
         let groupNum = 1;
-        for (const [name, data] of Object.entries(staffMap)) {
-            const roleDisplay = data.roles.join('<br>');
-            const nameDisplay = applyLjTemplate(name, data.lj);
-            staffContent += `|group${groupNum} = ${roleDisplay}\n`;
-            staffContent += `|list${groupNum} = ${nameDisplay}\n`;
+        staffGroups.forEach(group => {
+            staffContent += `|group${groupNum} = ${group.role}\n`;
+            staffContent += `|list${groupNum} = ${formatStaffListMembers(group.members)}\n`;
             groupNum++;
-        }
+        });
 
         const vocalistForStaff = formatVocalistNamesPlain(vocalistData);
         if (introVocalistMode === 'param') {
@@ -3614,7 +4552,7 @@ function generateWikiText() {
                     if (mvData.length > 1 || !mv.isOriginal) {
                         wikiText += `; ${mv.version}\n`;
                     }
-                    wikiText += `{{BilibiliVideo|id=${mv.id}}}\n`;
+                    wikiText += `${formatBilibiliVideoTemplate(mv.id, mv.isOriginal ? bilibiliVideoExtraParams : mv.extraParams)}\n`;
                     if (index < mvData.length - 1) {
                         wikiText += `\n`;
                     }
@@ -3625,20 +4563,21 @@ function generateWikiText() {
             // 使用网易云音乐模板
             const music163Id = extractMusic163Id(music163Link);
             if (music163Id) {
+                wikiText += `'''专辑版'''\n`;
                 wikiText += `{{music163|id=${music163Id}}}\n`;
             }
         }
     } else {
         // 普通模式
         if (useBilibili && bbId) {
-            wikiText += `{{BilibiliVideo|id=${bbId}}}\n`;
+            wikiText += `${formatBilibiliVideoTemplate(bbId, bilibiliVideoExtraParams)}\n`;
             
             const otherMvVersions = mvData.filter(mv => !mv.isOriginal);
             if (otherMvVersions.length > 0) {
                 wikiText += `\n`;
                 otherMvVersions.forEach((mv, index) => {
                     wikiText += `; ${mv.version}\n`;
-                    wikiText += `{{BilibiliVideo|id=${mv.id}}}\n`;
+                    wikiText += `${formatBilibiliVideoTemplate(mv.id, mv.extraParams)}\n`;
                 });
             }
             wikiText += `\n`;
@@ -3647,7 +4586,7 @@ function generateWikiText() {
                 if (mvData.length > 1 || !mv.isOriginal) {
                     wikiText += `; ${mv.version}\n`;
                 }
-                wikiText += `{{BilibiliVideo|id=${mv.id}}}\n`;
+                wikiText += `${formatBilibiliVideoTemplate(mv.id, mv.isOriginal ? bilibiliVideoExtraParams : mv.extraParams)}\n`;
                 if (index < mvData.length - 1) {
                     wikiText += `\n`;
                 }
@@ -3659,6 +4598,10 @@ function generateWikiText() {
     wikiText += formatExtraSections(extraSections, 'afterSong');
     if (!wikiText.endsWith('\n\n')) wikiText += '\n';
     wikiText += `== 歌词 ==\n`;
+
+    if (lyricsRestoreBK) {
+        wikiText += `{{还原BK}}\n`;
+    }
 
     if (translatorName) {
         if (translatorIsUser) {
@@ -3674,8 +4617,9 @@ function generateWikiText() {
         }
     }
 
-    if (outputPhotransButton) {
-        wikiText += `{{Photrans/button}}\n`;
+    if (photransButtonOption) {
+        const photransButtonParams = photransButtonOption === '1' ? '' : photransButtonOption.replace(/^\|+/, '');
+        wikiText += photransButtonParams ? `{{Photrans/button|${photransButtonParams}}}\n` : `{{Photrans/button}}\n`;
     }
 
     wikiText += `{{${lyricsTemplate}\n`;
@@ -3688,7 +4632,7 @@ function generateWikiText() {
     if (lyricsOriginal) {
         if (useFurigana) {
             wikiText += `{{振假名|template=Photrans\n`;
-            wikiText += `|${lyricsOriginal}\n`;
+            wikiText += `|${formatPositionalParamValue(lyricsOriginal)}\n`;
             wikiText += `}}\n`;
         } else {
             wikiText += `${lyricsOriginal}\n`;
@@ -3698,12 +4642,20 @@ function generateWikiText() {
     if (lyricsTranslated) {
         wikiText += `${lyricsTranslated}\n`;
     }
+    if (lyricsTemplate === 'LyricsKai/Roma') {
+        wikiText += `|photrans=\n`;
+        if (lyricsPhotrans) {
+            wikiText += `${lyricsPhotrans}\n`;
+        }
+    }
     wikiText += `}}\n`;
 
     wikiText += formatExtraSections(extraSections, 'afterLyrics');
 
-    wikiText += `\n== 注释与外部链接 ==\n`;
-    wikiText += `<references/>\n`;
+    if (!removeReferencesSection) {
+        wikiText += `\n== 注释与外部链接 ==\n`;
+        wikiText += `<references/>\n`;
+    }
 
     wikiText += formatExtraSections(extraSections, 'afterReferences');
 
@@ -3729,6 +4681,8 @@ function generateWikiText() {
     if (participateVocaloidCollection && vocaloidCollectionSeason) {
         wikiText += `{{The VOCALOID Collection${vocaloidCollectionSeason}}}\n`;
     }
+
+    wikiText += formatExtraSections(extraSections, 'afterTemplates');
 
     const finalNationality = producerNationality === '其它' ? otherNationality : producerNationality;
     wikiText += `\n[[Category:${finalNationality}音乐作品]]\n`;
@@ -3840,9 +4794,12 @@ function clearForm() {
         initProducerList();
         initExtraSectionsList();
         initAdditionalTemplatesList();
+        initTopTemplatesList();
         initAdditionalCategoriesList();
+        initTabsVersionList();
         loadAdvancedParams('intro', []);
         loadAdvancedParams('lyrics', []);
+        loadAdvancedParams('songbox', []);
         initStaffList();
         initMvList();
         initVocalistList();

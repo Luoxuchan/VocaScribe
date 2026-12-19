@@ -246,6 +246,16 @@ header h1 {
     background-color: var(--primary-soft);
 }
 
+.platform-option .checkbox-label.standalone {
+    width: 100%;
+    justify-content: flex-start;
+}
+
+.platform-option .checkbox-label.standalone:has(input[type="checkbox"]:checked) {
+    border-color: var(--primary-color);
+    background-color: var(--primary-soft);
+}
+
 .platform-inputs {
     margin-top: var(--space-md);
     padding: 15px;
@@ -420,7 +430,7 @@ header h1 {
 .form-group .additional-template-row input[type="text"] {
     flex: 1;
     width: auto;
-    min-width: 160px;
+    min-width: 120px;
     padding: 8px 10px;
 }
 
@@ -793,6 +803,15 @@ header h1 {
     margin-top: 16px;
 }
 
+.output-panel-footer {
+    margin-top: 12px;
+}
+
+.output-panel-footer .btn {
+    width: 100%;
+    justify-content: center;
+}
+
 footer {
     text-align: center;
     margin-top: 30px;
@@ -936,9 +955,9 @@ input[type="date"]:focus {
 
 .staff-item {
     display: flex;
-    gap: 10px;
+    gap: 6px;
     align-items: center;
-    padding: 12px;
+    padding: 8px 10px;
     background-color: var(--section-bg);
     border: 2px solid var(--border-color);
     border-radius: 8px;
@@ -958,9 +977,9 @@ input[type="date"]:focus {
 
 .staff-item .drag-handle {
     cursor: grab;
-    padding: 5px 10px;
+    padding: 4px 4px;
     color: var(--text-muted);
-    font-size: 1.2rem;
+    font-size: 1.05rem;
     user-select: none;
     flex-shrink: 0;
 }
@@ -970,36 +989,36 @@ input[type="date"]:focus {
 }
 
 .staff-item .staff-role {
-    width: 100px;
-    min-width: 80px;
+    width: 90px;
+    min-width: 78px;
     flex-shrink: 0;
 }
 
 .staff-item .staff-role-other {
-    width: 80px;
+    width: 68px;
     min-width: 60px;
     flex-shrink: 0;
 }
 
 .staff-item .staff-name {
     flex: 1;
-    min-width: 100px;
+    min-width: 50px;
 }
 
 .staff-item .staff-options {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     flex-shrink: 0;
 }
 
 .staff-item .btn-remove {
-    padding: 6px 10px;
+    padding: 3px 5px;
     background-color: transparent;
     border: none;
     color: var(--danger-color);
     cursor: pointer;
-    font-size: 1.2rem;
+    font-size: 1.05rem;
     border-radius: 4px;
     transition: background-color 0.2s;
 }
@@ -1024,7 +1043,8 @@ input[type="date"]:focus {
 }
 
 .staff-item .checkbox-label {
-    font-size: 0.85rem;
+    gap: 4px;
+    font-size: 0.78rem;
     white-space: nowrap;
 }
 
@@ -1038,8 +1058,9 @@ input[type="date"]:focus {
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12'%3E%3Cpath fill='%236c757d' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 10px center;
-    padding-right: 28px;
+    background-position: right 7px center;
+    padding-left: 8px;
+    padding-right: 22px;
 }
 
 .staff-placeholder {
@@ -1059,9 +1080,9 @@ input[type="date"]:focus {
 
 .mv-item {
     display: flex;
-    gap: 10px;
+    gap: 5px;
     align-items: center;
-    padding: 12px;
+    padding: 10px;
     background-color: var(--section-bg);
     border: 2px solid var(--border-color);
     border-radius: 8px;
@@ -1082,25 +1103,57 @@ input[type="date"]:focus {
 .mv-item .mv-label {
     font-weight: 600;
     color: var(--primary-color);
-    min-width: 60px;
+    min-width: 50px;
     flex-shrink: 0;
 }
 
 .mv-item .mv-version {
     flex: 1;
-    min-width: 100px;
+    min-width: 70px;
 }
 
 .mv-item .mv-id {
     flex: 1;
-    min-width: 150px;
+    min-width: 100px;
+}
+
+.mv-item .mv-extra-params {
+    flex: 1;
+    min-width: 70px;
+}
+
+.tabs-version-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tabs-version-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    background-color: var(--section-bg);
+    border: 2px solid var(--border-color);
+    border-radius: 8px;
+}
+
+.tabs-version-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.tabs-version-summary {
+    margin-top: 4px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
 }
 
 .mv-item .drag-handle {
     cursor: grab;
-    padding: 5px 10px;
+    padding: 4px 6px;
     color: var(--text-muted);
-    font-size: 1.2rem;
+    font-size: 1.1rem;
     user-select: none;
     flex-shrink: 0;
 }
@@ -1110,12 +1163,12 @@ input[type="date"]:focus {
 }
 
 .mv-item .btn-remove {
-    padding: 6px 10px;
+    padding: 4px 7px;
     background-color: transparent;
     border: none;
     color: var(--danger-color);
     cursor: pointer;
-    font-size: 1.2rem;
+    font-size: 1.1rem;
     border-radius: 4px;
     transition: background-color 0.2s;
     flex-shrink: 0;
@@ -1292,7 +1345,8 @@ input[type="date"]:focus {
 }
 
 .other-submission-item select,
-.other-submission-item input[type="text"] {
+.other-submission-item input[type="text"],
+.other-submission-item textarea {
     padding: 8px 12px;
     border: 2px solid var(--border-color);
     border-radius: 6px;
@@ -1301,9 +1355,35 @@ input[type="date"]:focus {
 }
 
 .other-submission-item select:focus,
-.other-submission-item input[type="text"]:focus {
+.other-submission-item input[type="text"]:focus,
+.other-submission-item textarea:focus {
     outline: none;
     border-color: var(--primary-color);
+}
+
+.other-submission-item textarea {
+    width: 100%;
+    min-height: 44px;
+    line-height: 1.4;
+    resize: vertical;
+}
+
+.other-submission-final-view-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    width: 100%;
+}
+
+.other-submission-final-view-row select {
+    flex: 0 0 84px;
+    width: 84px;
+}
+
+.other-submission-final-view-row input[type="text"] {
+    flex: 1;
+    width: auto;
+    min-width: 0;
 }
 
 .other-submission-item .checkbox-label {
@@ -1387,7 +1467,16 @@ input[type="date"]:focus {
     min-width: 200px;
 }
 
+.output-panel-handle {
+    display: none;
+}
+
 @media (min-width: 992px) {
+    :root {
+        --output-panel-width: 400px;
+        --output-right-offset: max(20px, calc((100vw - 1920px) / 2 + 20px));
+    }
+
     .main-layout {
         flex-direction: row;
         gap: 20px;
@@ -1400,33 +1489,84 @@ input[type="date"]:focus {
 
     .output-column {
         order: 0;
-        width: 400px;
+        position: fixed;
+        top: 20px;
+        right: var(--output-right-offset);
+        width: var(--output-panel-width);
         flex-shrink: 0;
+        z-index: 90;
+        transition: transform 0.3s ease;
+    }
+
+    .output-column .output-section {
+        box-shadow: 0 10px 30px var(--modal-shadow);
+    }
+
+    .output-panel-handle {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        position: absolute;
+        left: -38px;
+        top: 24px;
+        width: 38px;
+        padding: 12px 4px;
+        border: 1px solid var(--border-color);
+        border-right: none;
+        border-radius: 10px 0 0 10px;
+        background: var(--card-background);
+        color: var(--primary-color);
+        box-shadow: -2px 2px 8px var(--card-shadow);
+        font-family: inherit;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.2s, color 0.2s;
+    }
+
+    .output-panel-handle:hover {
+        background: var(--primary-soft);
+    }
+
+    .output-handle-icon {
+        font-size: 1rem;
+        line-height: 1;
+    }
+
+    .output-handle-label {
+        writing-mode: vertical-rl;
+        letter-spacing: 2px;
     }
 
     .output-section {
-        max-height: calc(100vh - 60px);
+        max-height: calc(100vh - 40px);
         overflow-y: auto;
     }
 
     #output {
         min-height: calc(100vh - 340px);
     }
+
+    body.output-collapsed .output-column {
+        transform: translateX(calc(100% + var(--output-right-offset)));
+    }
 }
 
 @media (min-width: 1400px) {
-    .output-column {
-        width: 450px;
+    :root {
+        --output-panel-width: 450px;
     }
 }
 
 @media (min-width: 1600px) {
-    .container {
-        padding: 30px 40px;
+    :root {
+        --output-panel-width: 500px;
+        --output-right-offset: max(20px, calc((100vw - 1920px) / 2 + 40px));
     }
 
-    .output-column {
-        width: 500px;
+    .container {
+        padding: 30px 40px;
     }
 
     .form-section {
@@ -1485,15 +1625,25 @@ input[type="date"]:focus {
     }
 
     .staff-item .staff-role {
-        width: 100%;
-        min-width: auto;
+        flex: 0 0 84px;
+        width: 84px;
+        min-width: 84px;
+    }
+
+    .staff-item .staff-role-other {
+        flex: 0 0 64px;
+        width: 64px;
+        min-width: 64px;
     }
 
     .staff-item .staff-name {
-        width: 100%;
+        flex: 1 1 60px;
+        width: auto;
+        min-width: 60px;
     }
 
     .staff-item .staff-options {
+        flex: 1 1 100%;
         width: 100%;
         justify-content: space-between;
     }
@@ -1574,12 +1724,18 @@ input[type="date"]:focus {
 
 .producer-item .producer-name {
     flex: 1;
-    min-width: 100px;
+    min-width: 80px;
 }
 
 .producer-item .producer-entry-name {
     flex: 1;
-    min-width: 120px;
+    min-width: 100px;
+}
+
+.producer-item .producer-raw-markup {
+    flex: 1 0 100%;
+    min-width: 0;
+    font-size: 0.85rem;
 }
 
 .producer-item .checkbox-label {
@@ -1594,12 +1750,12 @@ input[type="date"]:focus {
 
 .producer-item .btn-remove,
 .extra-section-item .btn-remove {
-    padding: 6px 10px;
+    padding: 4px 7px;
     background-color: transparent;
     border: none;
     color: var(--danger-color);
     cursor: pointer;
-    font-size: 1.2rem;
+    font-size: 1.1rem;
     border-radius: 4px;
     transition: background-color 0.2s;
     flex-shrink: 0;
@@ -1695,15 +1851,17 @@ input[type="date"]:focus {
 }
 
 .extra-section-header {
-    display: flex;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
+    gap: 6px;
 }
 
 .extra-section-header .drag-handle {
+    grid-column: 1;
+    grid-row: 1;
     cursor: grab;
-    padding: 4px 8px;
+    padding: 4px 6px;
     color: var(--text-muted);
     user-select: none;
     flex-shrink: 0;
@@ -1713,9 +1871,26 @@ input[type="date"]:focus {
     cursor: grabbing;
 }
 
+.extra-section-title-preset {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 2px solid var(--border-color);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    background: var(--card-background);
+    transition: border-color 0.2s;
+}
+
+.extra-section-header .btn-remove {
+    grid-column: 3;
+    grid-row: 1;
+}
+
 .extra-section-title {
-    flex: 1;
-    min-width: 140px;
+    width: 100%;
+    min-width: 0;
     padding: 8px 12px;
     border: 2px solid var(--border-color);
     border-radius: 6px;
@@ -1724,14 +1899,18 @@ input[type="date"]:focus {
 }
 
 .extra-section-position {
-    min-width: 190px;
-    padding: 8px 12px;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
     border: 2px solid var(--border-color);
     border-radius: 6px;
     font-size: 0.85rem;
     background: var(--card-background);
 }
 
+.extra-section-title-preset:focus,
 .extra-section-title:focus,
 .extra-section-position:focus,
 .extra-section-content:focus {
@@ -1758,14 +1937,14 @@ input[type="date"]:focus {
 }
 
 .advanced-param-item {
-    display: flex;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    padding: 10px 12px;
+    gap: 2px 8px;
+    padding: 8px 10px;
     background-color: var(--section-bg);
     border: 2px solid var(--border-color);
     border-radius: 8px;
-    flex-wrap: wrap;
     min-width: 0;
 }
 
@@ -1774,18 +1953,23 @@ input[type="date"]:focus {
 }
 
 .advanced-param-key {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
     font-weight: 600;
     color: var(--primary-color);
-    flex: 0 0 auto;
     font-size: 0.9rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
 }
 
 .advanced-param-value {
-    flex: 1;
-    min-width: 120px;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
     color: var(--text-color);
     font-size: 0.9rem;
-    word-break: break-all;
+    overflow-wrap: anywhere;
     white-space: pre-wrap;
 }
 
@@ -1801,18 +1985,27 @@ input[type="date"]:focus {
     transition: all 0.2s;
 }
 
+.advanced-param-item .btn-advanced-edit {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 3px 8px;
+    font-size: 0.8rem;
+}
+
 .btn-advanced-edit:hover {
     background-color: var(--primary-soft);
     border-color: var(--primary-color);
 }
 
 .advanced-param-item .btn-remove {
-    padding: 4px 8px;
+    grid-column: 3;
+    grid-row: 1;
+    padding: 2px 6px;
     background-color: transparent;
     border: none;
     color: var(--danger-color);
     cursor: pointer;
-    font-size: 1.2rem;
+    font-size: 1.1rem;
     border-radius: 4px;
     transition: background-color 0.2s;
     flex-shrink: 0;
@@ -1881,6 +2074,15 @@ input[type="date"]:focus {
     border-top: 1px solid var(--border-color);
 }
 
+.song-name-modal-footer {
+    flex-wrap: wrap;
+}
+
+.song-name-modal-footer .btn {
+    padding: 8px 16px;
+    font-size: 0.9rem;
+}
+
 .param-description {
     margin-top: var(--space-md);
     padding: 10px 12px;
@@ -1891,4 +2093,16 @@ input[type="date"]:focus {
     font-size: 0.88rem;
     line-height: 1.6;
     white-space: pre-line;
+}
+
+@media (max-width: 576px) {
+    .producer-item .producer-name,
+    .producer-item .producer-entry-name {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+    }
+
+    .producer-item .btn-remove {
+        margin-left: auto;
+    }
 }

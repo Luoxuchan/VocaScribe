@@ -18,7 +18,7 @@
         })();
     </script>
 </head>
-<body>
+<body class="output-collapsed">
     <div class="container">
         <header>
             <div class="header-content">
@@ -46,20 +46,34 @@
                                     <input type="checkbox" id="songNameOriginalLj" name="songNameOriginalLj" checked>
                                     <span>日文文本</span>
                                 </label>
-                            </div>
-                            <p class="help-text">歌曲的原始名称，日文内容建议勾选“日文文本”。</p>
+                            </div>
                         </div>
 
                         <div class="form-group">
                             <label for="songNameTranslated">歌曲译名</label>
-                            <input type="text" id="songNameTranslated" name="songNameTranslated" placeholder="如：催眠者">
-                            <p class="help-text">歌曲的中文译名，可选填写。</p>
+                            <input type="text" id="songNameTranslated" name="songNameTranslated" placeholder="如：催眠者">
                         </div>
 
                         <div class="form-group" id="songNameEnglishGroup" style="display: none;">
                             <label for="songNameEnglish">英文名称</label>
-                            <input type="text" id="songNameEnglish" name="songNameEnglish" placeholder="如：Mesmerizer">
-                            <p class="help-text">歌曲的英文名称，可选填写。</p>
+                            <input type="text" id="songNameEnglish" name="songNameEnglish" placeholder="如：Mesmerizer" oninput="updateTitleReplacementUI()">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="titleReplacement">标题替换</label>
+                            <select id="titleReplacement" name="titleReplacement" onchange="updateTitleReplacementUI()">
+                                <option value="none">不替换（默认）</option>
+                                <option value="original">替换为原名</option>
+                                <option value="english" id="titleReplacementEnglishOption" hidden disabled>替换为英文名</option>
+                            </select>
+                            <p class="help-text" id="titleReplacementHelp">是否在页面开头添加标题替换。</p>
+                        </div>
+
+                        <div class="form-group">
+                            <label>歌曲名称复杂格式</label>
+                            <button type="button" class="btn btn-small btn-outline" onclick="openSongNameModal()">编辑歌曲名称格式</button>
+                            <p class="help-text" id="customSongNameStatus">当前：自动生成</p>
+                            <textarea id="customSongNameMarkup" name="customSongNameMarkup" style="display: none;"></textarea>
                         </div>
 
                         <div class="form-group required">
@@ -74,15 +88,19 @@
                             <div id="producerEntryNameGroup" style="margin-top: 8px;">
                                 <label for="producerEntryName">P主条目名</label>
                                 <input type="text" id="producerEntryName" name="producerEntryName" placeholder="如：Satsuki（当P主名与条目名不同时填写）">
-                                <p class="help-text">当P主名称与Wiki条目名不同时填写，将生成[[条目名|P主名]]格式（勾选“日文文本”时显示文字会套用{{lj}}）。</p>
+                                <p class="help-text">P主名称与 Wiki 条目名不同时填写。</p>
                             </div>
-                            <p class="help-text">歌曲创作者（P主）的名称，日文内容建议勾选“日文文本”。</p>
+                            <div id="producerRawGroup" style="margin-top: 8px;">
+                                <label for="producerRawMarkup">P主特殊写法（可选，原始 wikitext）</label>
+                                <input type="text" id="producerRawMarkup" name="producerRawMarkup" placeholder="如：{{dead|wowaka}} 或 [[mothy|{{lang|ja|悪ノP}}]]">
+                                <p class="help-text">填写后替代上方生成的 P主链接，可留空。</p>
+                            </div>
                         </div>
 
                         <div class="form-group">
                             <label for="producerTemplate">P主模板名称</label>
                             <input type="text" id="producerTemplate" name="producerTemplate" placeholder="如：Satsuki">
-                            <p class="help-text">P主对应的导航模板名称，可在<a href="https://voca.wiki/Category:P%E4%B8%BB%E6%A8%A1%E6%9D%BF" target="_blank">Category:P主模板</a>中查找。留空则不添加。</p>
+                            <p class="help-text">可在<a href="https://voca.wiki/Category:P%E4%B8%BB%E6%A8%A1%E6%9D%BF" target="_blank">Category:P主模板</a>中查找，留空则不添加。</p>
                         </div>
 
                         <div class="form-group">
@@ -90,14 +108,65 @@
                             <div id="producerList" class="producer-list"></div>
                             <button type="button" class="btn btn-small btn-outline" onclick="addProducerItem()" style="margin-top: 12px;">
                                 + 添加合作P主
-                            </button>
-                            <p class="help-text">多个P主在 Songbox 中自动以“&amp;”连接，正文中自动以“与”连接，无需手动选择连接符。</p>
+                            </button>
+                        </div>
+                    </section>
+
+                    <section class="form-section">
+                        <h2><span class="section-icon">🗂️</span>多版本页面（Tabs）</h2>
+                        <div class="form-group">
+                            <label class="checkbox-label standalone">
+                                <input type="checkbox" id="useTabsMode" name="useTabsMode" onchange="toggleTabsMode()">
+                                <span>启用 tabs 多版本页面结构</span>
+                            </label>
+                            <p class="help-text">启用后，主版本与额外版本将显示为多个标签页。</p>
+                        </div>
+                        <div id="tabsModeOptions" style="display: none;">
+                            <div class="form-group">
+                                <label for="tabsTemplateStyle">Tabs 模板类型</label>
+                                <select id="tabsTemplateStyle" name="tabsTemplateStyle">
+                                    <option value="tabs">{{tabs}}（btN / tabN 写法）</option>
+                                    <option value="tabs/core">{{tabs/core}}（labelN / textN 写法）</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="tabsLeadPlacement">简介位置</label>
+                                <select id="tabsLeadPlacement" name="tabsLeadPlacement">
+                                    <option value="inside">主版本标签内（默认）</option>
+                                    <option value="outside">Tabs 外（页面正文）</option>
+                                </select>
+                                <p class="help-text">Tabs 外时，简介将在 Tabs 与投稿文之后输出；各版本简介仍可在版本弹窗中填写。</p>
+                            </div>
+                            <div class="form-group">
+                                <label for="tabsPostTextPlacement">投稿文位置</label>
+                                <select id="tabsPostTextPlacement" name="tabsPostTextPlacement">
+                                    <option value="outside">Tabs 外（默认）</option>
+                                    <option value="inside">各版本标签内</option>
+                                </select>
+                                <p class="help-text">选择“各版本标签内”时，主版本使用上方投稿文，额外版本可在版本弹窗中单独填写。</p>
+                            </div>
+                            <div class="form-group">
+                                <label for="tabsPrimaryLabel">首版本标签名</label>
+                                <input type="text" id="tabsPrimaryLabel" name="tabsPrimaryLabel" placeholder="如：原版（留空则使用“版本1”）">
+                            </div>
+                            <div class="form-group">
+                                <label for="tabsExtraParams">Tabs 额外参数（可选）</label>
+                                <textarea id="tabsExtraParams" name="tabsExtraParams" rows="2" placeholder="每行一个参数，如：DefaultTab=1 或 style=max-width:100%;"></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label>额外版本</label>
+                                <div id="tabsVersionList" class="tabs-version-list"></div>
+                                <button type="button" class="btn btn-small btn-outline" onclick="openTabsVersionModal()" style="margin-top: 12px;">
+                                    + 添加版本
+                                </button>
+                                <p class="help-text">每个版本可单独设置 Songbox、荣誉题头和简介。</p>
+                            </div>
                         </div>
                     </section>
 
                     <section class="form-section">
                         <h2><span class="section-icon">🎤</span>歌姬信息</h2>
-                        <p class="help-text" style="margin-bottom: 16px;">可自由添加、删除歌姬信息。点击“添加歌姬”后在弹窗中选择常见歌姬与合成引擎，预设歌姬会自动适配其歌姬模板及折叠参数；也可选择“其他”手动填写自定义歌姬、引擎和模板。</p>
+                        <p class="help-text" style="margin-bottom: 16px;">在弹窗中选择歌姬与合成引擎，也可选择“其他”手动填写。</p>
                         
                         <div id="vocalistList" class="vocalist-list">
                         </div>
@@ -116,22 +185,17 @@
                                 <input type="text" id="imageName" name="imageName" placeholder="如：催眠者_hq.jpg">
                                 <button type="button" class="btn btn-small btn-outline" onclick="window.open('https://voca.wiki/Special:Upload', '_blank')">前往上传</button>
                             </div>
-                            <p class="help-text">歌曲封面的图片文件名（需先上传至Wiki）。点击"前往上传"按钮可快速跳转到上传页面。</p>
+                            <p class="help-text">需先上传至 Wiki。</p>
                         </div>
 
                         <div class="form-group">
-                            <label>图片制作者类型</label>
-                            <div class="radio-group">
-                                <label class="radio-label">
-                                    <input type="radio" name="imageCreatorType" value="illustrator" checked onchange="toggleImageCreatorType()">
-                                    <span>曲绘画师</span>
-                                </label>
-                                <label class="radio-label">
-                                    <input type="radio" name="imageCreatorType" value="animator" onchange="toggleImageCreatorType()">
-                                    <span>动画师</span>
-                                </label>
-                            </div>
-                            <p class="help-text">请选择图片的主要制作者类型，两者只能选其一。</p>
+                            <label for="imageInfoMode">图片信息</label>
+                            <select id="imageInfoMode" name="imageInfoMode" onchange="toggleImageInfoMode()">
+                                <option value="illustrator">曲绘画师（Illustration by …）</option>
+                                <option value="animator">动画师（Movie by …）</option>
+                                <option value="custom">自定义图片信息（原始 wikitext）</option>
+                                <option value="none">不填写图片信息</option>
+                            </select>
                         </div>
 
                         <div id="illustratorGroup" class="form-group">
@@ -143,7 +207,6 @@
                                     <span>日文文本</span>
                                 </label>
                             </div>
-                            <p class="help-text">曲绘的画师名称，日文内容请勾选“日文文本”。</p>
                         </div>
 
                         <div id="animatorGroup" class="form-group" style="display: none;">
@@ -155,7 +218,11 @@
                                     <span>日文文本</span>
                                 </label>
                             </div>
-                            <p class="help-text">PV动画的制作者名称，日文内容请勾选“日文文本”。</p>
+                        </div>
+
+                        <div id="customImageInfoGroup" class="form-group" style="display: none;">
+                            <label for="customImageInfo">自定义图片信息</label>
+                            <input type="text" id="customImageInfo" name="customImageInfo" placeholder="如：PV by 少女A / 视频封面 / 曲绘 by {{lj|八三}}">
                         </div>
 
                         <div class="form-group">
@@ -201,10 +268,18 @@
                                 </div>
                                 <div id="customColorAdvancedGroup" style="display: none;">
                                     <label for="customColor">颜色参数</label>
-                                    <input type="text" id="customColor" name="customColor" placeholder="如：linear-gradient(to right,#2ed0ff 25%,#FFD700 50%,#fa2a48 75%);color:#FFF;">
-                                    <p class="help-text">直接填写歌曲信息框的自定义CSS颜色样式。</p>
+                                    <input type="text" id="customColor" name="customColor" placeholder="如：linear-gradient(to right,#2ed0ff 25%,#FFD700 50%,#fa2a48 75%);color:#FFF;">
                                 </div>
                             </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Songbox 扩展参数（可选）</label>
+                            <div id="songboxAdvancedParamsList" class="advanced-params-list"></div>
+                            <button type="button" class="btn btn-small btn-outline" onclick="openAdvancedParamModal('songbox')" style="margin-top: 12px;">
+                                + 添加扩展参数
+                            </button>
+                            <p class="help-text">同名字段会覆盖上方自动生成的值。</p>
                         </div>
                     </section>
 
@@ -221,39 +296,24 @@
                         <div id="albumSongContainer" style="display: none;">
                             <div id="albumSongInputGroup" class="form-group">
                                 <label for="music163Link">网易云音乐单曲链接</label>
-                                <input type="text" id="music163Link" name="music163Link" placeholder="https://music.163.com/song?id=……">
-                                <p class="help-text">在这里填写该曲的网易云音乐分享链接</p>
+                                <input type="text" id="music163Link" name="music163Link" placeholder="https://music.163.com/song?id=……">
                             </div>
                             <div class="form-group" style="margin-top: 12px;">
                                 <label class="checkbox-label standalone">
                                     <input type="checkbox" id="music163NotFound" name="music163NotFound" onchange="toggleAlbumSongBilibiliMode()">
                                     <span>网易云没有这首歌</span>
                                 </label>
-                                <p class="help-text">改为添加歌曲的bilibili视频</p>
+                                <p class="help-text">改为使用下方 bilibili 视频。</p>
                             </div>
                         </div>
                         
                         <div id="platformInputsContainer">
-                            <div class="form-group">
-                                <label>投稿平台</label>
-                            <div class="checkbox-group">
+                            <div class="form-group platform-option">
                                 <label class="checkbox-label standalone">
                                     <input type="checkbox" id="hasNiconico" name="hasNiconico" onchange="togglePlatformInputs()">
                                     <span>niconico投稿</span>
                                 </label>
-                                <label class="checkbox-label standalone">
-                                    <input type="checkbox" id="hasBilibili" name="hasBilibili" onchange="togglePlatformInputs()">
-                                    <span>bilibili投稿</span>
-                                </label>
-                                <label class="checkbox-label standalone">
-                                    <input type="checkbox" id="hasYouTube" name="hasYouTube" onchange="togglePlatformInputs()">
-                                    <span>YouTube投稿</span>
-                                </label>
-                            </div>
-                            <p class="help-text">投稿到三大平台的原曲投稿。</p>
-                        </div>
-
-                        <div id="niconicoInputGroup" class="sub-options" style="display: none;">
+                                <div id="niconicoInputGroup" class="sub-options" style="display: none;">
                             <div class="form-group">
                                 <label for="nndId">niconico ID</label>
                                 <div class="input-with-option">
@@ -263,7 +323,7 @@
                                         <span>稿件已删除</span>
                                     </label>
                                 </div>
-                                <p class="help-text">填写 https://www.nicovideo.jp/watch/ 后面的ID部分。</p>
+                                <p class="help-text">填写链接中 watch/ 后的 ID。</p>
                             </div>
                             <div class="form-group" id="nndDateGroup">
                                 <label for="nndDate">niconico投稿日期</label>
@@ -271,16 +331,36 @@
                                     <input type="date" id="nndDatePicker" class="date-picker" lang="zh-CN">
                                     <input type="text" id="nndDate" name="nndDate" placeholder="如：20070831 或 2007年8月31日">
                                 </div>
-                                <p class="help-text">格式为YYYY年mm月dd日。支持八位数字格式（如20070831）或直接选择日期。</p>
+                                <p class="help-text">可输入 8 位数字（如 20070831）或使用日期选择器。</p>
                             </div>
                             <div class="form-group" id="nndFinalViewGroup" style="display: none;">
                                 <label for="nndFinalView">最终播放数</label>
                                 <input type="text" id="nndFinalView" name="nndFinalView" placeholder="如：100000 或 100,000">
-                                <p class="help-text">该稿件被删除时的最终播放数，支持带千位分隔符的数字。</p>
+                                <div style="margin-top: 8px;">
+                                    <label for="nndClassExtra">卡片额外 class（可选）</label>
+                                    <input type="text" id="nndClassExtra" name="nndClassExtra" placeholder="如：two-columns">
+                                </div>
+                                <p class="help-text">稿件删除时的最终播放数，支持“123.92万”“1507+”等写法。</p>
+                            </div>
+                            <div class="form-group">
+                                <label for="nrank">niconico荣誉等级</label>
+                                <select id="nrank" name="nrank">
+                                    <option value="">无</option>
+                                    <option value="1">殿堂（10万播放）</option>
+                                    <option value="2">传说（100万播放）</option>
+                                    <option value="3">神话（1000万播放）</option>
+                                    <option value="4">破亿（1亿播放）</option>
+                                </select>
                             </div>
                         </div>
+                            </div>
 
-                        <div id="bilibiliInputGroup" class="sub-options" style="display: none;">
+                            <div class="form-group platform-option">
+                                <label class="checkbox-label standalone">
+                                    <input type="checkbox" id="hasBilibili" name="hasBilibili" onchange="togglePlatformInputs()">
+                                    <span>bilibili投稿</span>
+                                </label>
+                                <div id="bilibiliInputGroup" class="sub-options" style="display: none;">
                             <div class="form-group">
                                 <label for="bbId">bilibili ID</label>
                                 <div class="input-with-option">
@@ -290,7 +370,7 @@
                                         <span>稿件已删除</span>
                                     </label>
                                 </div>
-                                <p class="help-text">填写 https://www.bilibili.com/video/ 后面的BV号。不收录授权等非官方投稿。</p>
+                                <p class="help-text">填写 BV 号；不收录授权等非官方投稿。</p>
                             </div>
                             <div class="form-group" id="bbDateGroup">
                                 <label for="bbDate">bilibili投稿日期</label>
@@ -298,16 +378,36 @@
                                     <input type="date" id="bbDatePicker" class="date-picker" lang="zh-CN">
                                     <input type="text" id="bbDate" name="bbDate" placeholder="如：20070831 或 2007年8月31日">
                                 </div>
-                                <p class="help-text">格式为YYYY年mm月dd日。支持八位数字格式（如20070831）或直接选择日期。</p>
+                                <p class="help-text">可输入 8 位数字（如 20070831）或使用日期选择器。</p>
                             </div>
                             <div class="form-group" id="bbFinalViewGroup" style="display: none;">
                                 <label for="bbFinalView">最终播放数</label>
                                 <input type="text" id="bbFinalView" name="bbFinalView" placeholder="如：100000 或 100,000">
-                                <p class="help-text">该稿件被删除时的最终播放数，支持带千位分隔符的数字。</p>
+                                <div style="margin-top: 8px;">
+                                    <label for="bbClassExtra">卡片额外 class（可选）</label>
+                                    <input type="text" id="bbClassExtra" name="bbClassExtra" placeholder="如：two-columns">
+                                </div>
+                                <p class="help-text">稿件删除时的最终播放数，支持“123.92万”“1507+”等写法。</p>
+                            </div>
+                            <div class="form-group">
+                                <label for="brank">bilibili荣誉等级</label>
+                                <select id="brank" name="brank">
+                                    <option value="">无</option>
+                                    <option value="1">殿堂（10万播放）</option>
+                                    <option value="2">传说（100万播放）</option>
+                                    <option value="3">神话（1000万播放）</option>
+                                    <option value="4">破亿（1亿播放）</option>
+                                </select>
                             </div>
                         </div>
+                            </div>
 
-                        <div id="youtubeInputGroup" class="sub-options" style="display: none;">
+                            <div class="form-group platform-option">
+                                <label class="checkbox-label standalone">
+                                    <input type="checkbox" id="hasYouTube" name="hasYouTube" onchange="togglePlatformInputs()">
+                                    <span>YouTube投稿</span>
+                                </label>
+                                <div id="youtubeInputGroup" class="sub-options" style="display: none;">
                             <div class="form-group">
                                 <label for="ytId">YouTube ID</label>
                                 <div class="input-with-option">
@@ -317,7 +417,7 @@
                                         <span>稿件已删除</span>
                                     </label>
                                 </div>
-                                <p class="help-text">填写 https://www.youtube.com/watch?v= 后面的ID部分。</p>
+                                <p class="help-text">填写链接中 v= 后的视频 ID。</p>
                             </div>
                             <div class="form-group" id="ytDateGroup">
                                 <label for="ytDate">YouTube投稿日期</label>
@@ -325,30 +425,34 @@
                                     <input type="date" id="ytDatePicker" class="date-picker" lang="zh-CN">
                                     <input type="text" id="ytDate" name="ytDate" placeholder="如：20070831 或 2007年8月31日">
                                 </div>
-                                <p class="help-text">格式为YYYY年mm月dd日。支持八位数字格式（如20070831）或直接选择日期。</p>
+                                <p class="help-text">可输入 8 位数字（如 20070831）或使用日期选择器。</p>
                             </div>
                             <div class="form-group" id="ytFinalViewGroup" style="display: none;">
                                 <label for="ytFinalView">最终播放数</label>
                                 <input type="text" id="ytFinalView" name="ytFinalView" placeholder="如：100000 或 100,000">
-                                <p class="help-text">该稿件被删除时的最终播放数，支持带千位分隔符的数字。</p>
+                                <div style="margin-top: 8px;">
+                                    <label for="ytClassExtra">卡片额外 class（可选）</label>
+                                    <input type="text" id="ytClassExtra" name="ytClassExtra" placeholder="如：two-columns">
+                                </div>
+                                <p class="help-text">稿件删除时的最终播放数，支持“123.92万”“1507+”等写法。</p>
+                            </div>
+                            <div class="form-group">
+                                <label for="yrank">YouTube荣誉等级</label>
+                                <select id="yrank" name="yrank">
+                                    <option value="">无</option>
+                                    <option value="1">殿堂（10万播放）</option>
+                                    <option value="2">传说（100万播放）</option>
+                                    <option value="3">神话（1000万播放）</option>
+                                    <option value="4">破亿（1亿播放）</option>
+                                </select>
                             </div>
                         </div>
+                            </div>
                         </div>
-
-                        <div id="otherSubmissionsList" class="other-submissions-list">
-                        </div>
-
-                        <div class="form-group" style="margin-top: 12px;">
-                            <button type="button" class="btn btn-small btn-outline" onclick="addOtherSubmissionItem()">
-                                + 添加其它稿件
-                            </button>
-                            <p class="help-text">添加来自其它平台或不同版本的投稿。</p>
-                        </div>
-
 
                         <div id="mvGroup" class="form-group">
                             <label>歌曲MV（bilibili）</label>
-                            <p class="help-text">添加歌曲的bilibili视频。原曲始终在第一位，可添加其它版本。勾选bilibili投稿后，原曲BV号将自动同步。</p>
+                            <p class="help-text">bilibili 视频，可添加多个版本；勾选 bilibili 投稿时原曲 BV 号自动同步。</p>
                             
                             <div class="mv-list" id="mvList">
                                 <div class="mv-item mv-item-original">
@@ -360,6 +464,21 @@
                             <button type="button" class="btn btn-small btn-outline" onclick="addMvVersionItem()" style="margin-top: 12px;">
                                 + 添加其它版本
                             </button>
+                            <div style="margin-top: 12px;">
+                                <label for="bilibiliVideoExtraParams">原曲 BilibiliVideo 额外参数（可选）</label>
+                                <input type="text" id="bilibiliVideoExtraParams" name="bilibiliVideoExtraParams" placeholder="如：page=2 或 page=1|title=标题">
+                                <p class="help-text">会追加到原曲视频参数中；其它版本可在各自卡片中填写。</p>
+                            </div>
+                        </div>
+
+                        <div id="otherSubmissionsList" class="other-submissions-list">
+                        </div>
+
+                        <div class="form-group" style="margin-top: 12px;">
+                            <button type="button" class="btn btn-small btn-outline" onclick="addOtherSubmissionItem()">
+                                + 添加其它稿件
+                            </button>
+                            <p class="help-text">其它平台或其它版本的投稿。</p>
                         </div>
 
                         <div class="form-group" id="albumNameGroup">
@@ -370,8 +489,7 @@
                                     <input type="checkbox" id="albumNameLj" name="albumNameLj">
                                     <span>日文文本</span>
                                 </label>
-                            </div>
-                            <p class="help-text">歌曲被收录的专辑名称，专辑曲必填。</p>
+                            </div>
                         </div>
 
                         <div class="form-group" id="albumReleaseDateGroup" style="display:none;">
@@ -380,7 +498,7 @@
                                 <input type="date" id="albumReleaseDatePicker" class="date-picker" lang="zh-CN">
                                 <input type="text" id="albumReleaseDate" name="albumReleaseDate" placeholder="如：20070831 或 2007年8月31日">
                             </div>
-                            <p class="help-text">专辑的发行日期。格式为YYYY年mm月dd日。支持八位数字格式（如20070831）或直接选择日期。专辑曲必填。</p>
+                            <p class="help-text">可输入 8 位数字（如 20070831）或使用日期选择器；专辑曲必填。</p>
                         </div>
 
                         <div id="otherAlbumsList" class="other-submissions-list" style="display:none;">
@@ -389,69 +507,10 @@
                         <div class="form-group" id="addOtherAlbumGroup" style="display:none; margin-top: 12px;">
                             <button type="button" class="btn btn-small btn-outline" onclick="addOtherAlbumItem()">
                                 + 添加其它专辑
-                            </button>
-                            <p class="help-text">添加歌曲被收录的其它专辑。</p>
+                            </button>
                         </div>
                     </section>
 
-                    <section class="form-section">
-                        <h2><span class="section-icon">🏆</span>荣誉信息</h2>
-                        
-                        <div class="form-group">
-                            <label for="nrank">niconico荣誉等级</label>
-                            <select id="nrank" name="nrank">
-                                <option value="">无</option>
-                                <option value="1">殿堂（10万播放）</option>
-                                <option value="2">传说（100万播放）</option>
-                                <option value="3">神话（1000万播放）</option>
-                                <option value="4">破亿（1亿播放）</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="brank">bilibili荣誉等级</label>
-                            <select id="brank" name="brank">
-                                <option value="">无</option>
-                                <option value="1">殿堂（10万播放）</option>
-                                <option value="2">传说（100万播放）</option>
-                                <option value="3">神话（1000万播放）</option>
-                                <option value="4">破亿（1亿播放）</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="yrank">YouTube荣誉等级</label>
-                            <select id="yrank" name="yrank">
-                                <option value="">无</option>
-                                <option value="1">殿堂（10万播放）</option>
-                                <option value="2">传说（100万播放）</option>
-                                <option value="3">神话（1000万播放）</option>
-                                <option value="4">破亿（1亿播放）</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label class="checkbox-label standalone">
-                                <input type="checkbox" id="participateVocaloidCollection" name="participateVocaloidCollection" onchange="toggleVocaloidCollection()">
-                                <span>参与The VOCALOID Collection活动</span>
-                            </label>
-                            <p class="help-text">若歌曲参与了VOCALOID Collection活动，请勾选此项。</p>
-                        </div>
-
-                        <div class="sub-options" id="vocaloidCollectionOptions" style="display: none;">
-                            <div class="form-group">
-                                <label for="vocaloidCollectionSeason">活动场次</label>
-                                <input type="text" id="vocaloidCollectionSeason" name="vocaloidCollectionSeason" placeholder="如：2022秋">
-                                <p class="help-text">参与的具体场次名称。</p>
-                            </div>
-
-                            <div class="form-group">
-                                <label for="vocaloidCollectionRank">获得排名</label>
-                                <input type="text" id="vocaloidCollectionRank" name="vocaloidCollectionRank" placeholder="如：TOP100中的第x名">
-                                <p class="help-text">在活动中获得的排名信息。</p>
-                            </div>
-                        </div>
-                    </section>
                 </div>
 
                 <div class="form-column form-column-2">
@@ -467,13 +526,12 @@
                                     <span>日文文本</span>
                                 </label>
                             </div>
-                            <p class="help-text">P主在投稿时写的原文内容，可选填写。日文内容请勾选“日文文本”。原文或译文为多行时自动使用{{ljd}}模板，均为单行时使用{{lj}}模板。</p>
+
                         </div>
 
                         <div class="form-group">
                             <label for="postTextTranslated">投稿文译文</label>
-                            <textarea id="postTextTranslated" name="postTextTranslated" rows="3" placeholder="投稿文的中文翻译..."></textarea>
-                            <p class="help-text">投稿文的中文翻译，可选填写。</p>
+                            <textarea id="postTextTranslated" name="postTextTranslated" rows="3" placeholder="投稿文的中文翻译..."></textarea>
                         </div>
 
                         <div class="form-group">
@@ -482,12 +540,12 @@
                                 <option value="producer">P主名 + 投稿文（如：サツキ投稿文）</option>
                                 <option value="producerLj">P主名套用{{lj}} + 投稿文（如：{{lj|サツキ}}投稿文）</option>
                                 <option value="plain">投稿文</option>
+                                <option value="none">不显示署名（仅 Cquote 正文）</option>
                                 <option value="custom">自定义</option>
                             </select>
                             <div id="postTextCreditCustomGroup" style="display: none; margin-top: 8px;">
                                 <input type="text" id="postTextCreditCustom" name="postTextCreditCustom" placeholder="如：{{lj|サツキ}}投稿文">
-                            </div>
-                            <p class="help-text">控制{{Cquote}}末尾的署名文字。</p>
+                            </div>
                         </div>
                     </section>
 
@@ -508,8 +566,7 @@
                             </div>
                             <div id="chineseSongHint" class="hint-box" style="display: none;">
                                 <p>由中国籍创作者制作的汉语歌曲，在niconico或YouTube平台上的播放量达到10万。</p>
-                            </div>
-                            <p class="help-text">歌曲的主要语言。</p>
+                            </div>
                         </div>
 
                         <div class="form-group required">
@@ -522,7 +579,7 @@
                             <div id="songTypeOtherGroup" style="display: none; margin-top: 8px;">
                                 <input type="text" id="songTypeOther" name="songTypeOther" placeholder="请输入歌曲类型">
                             </div>
-                            <p class="help-text">歌曲的类型分类。选择翻唱将自动添加翻唱歌曲分类。</p>
+                            <p class="help-text">选择“翻唱”时会自动添加翻唱歌曲分类。</p>
                         </div>
 
                         <div class="form-group">
@@ -535,25 +592,39 @@
                             <div id="otherNationalityGroup" style="display: none; margin-top: 8px;">
                                 <input type="text" id="otherNationality" name="otherNationality" placeholder="请输入国籍">
                             </div>
-                            <p class="help-text">P主的所属国籍，用于生成分类。</p>
+                            <p class="help-text">用于生成国籍分类。</p>
                         </div>
 
                         <div class="form-group">
                             <label for="humanVersion">人声本家</label>
                             <input type="text" id="humanVersion" name="humanVersion" placeholder="如：xx演唱">
-                            <p class="help-text">若有人声版本，填写相关信息。留空则不添加。</p>
+                            <p class="help-text">若有人声演唱版本，填写相关信息。</p>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="checkbox-label standalone">
+                                <input type="checkbox" id="customIntroEnabled" name="customIntroEnabled" onchange="toggleCustomIntro()">
+                                <span>自定义简介首段</span>
+                            </label>
+                            <div id="customIntroGroup" style="display: none; margin-top: 10px;">
+                                <textarea id="customIntroText" name="customIntroText" rows="4" placeholder="将按当前填写项预填，可自由修改首段 wikitext。"></textarea>
+                                <div style="margin-top: 8px;">
+                                    <button type="button" class="btn btn-small btn-outline" onclick="resetCustomIntroText()">还原文本</button>
+                                </div>
+                                <p class="help-text">仅覆盖机械生成的简介首段，额外简介与后续段落保持不变。</p>
+                            </div>
                         </div>
 
                         <div class="form-group">
                             <label for="extraIntro">额外简介</label>
                             <textarea id="extraIntro" name="extraIntro" rows="3" placeholder="如：本曲是……的致敬歌曲。"></textarea>
-                            <p class="help-text">填写后在生成的歌曲简介段落下方追加内容；每行将作为一个独立段落，支持任意 wikitext。</p>
+                            <p class="help-text">追加在简介之后；每行独立成段，支持任意 wikitext。</p>
                         </div>
                     </section>
 
                     <section class="form-section">
                         <h2><span class="section-icon">👥</span>制作人员</h2>
-                        <p class="help-text" style="margin-bottom: 16px;">可自由添加、删除、拖动排序制作人员。同名人员在不同职位时会自动合并显示。</p>
+                        <p class="help-text" style="margin-bottom: 16px;">可拖动排序；相同职位的人员会自动合并到同一列表。</p>
 
                         <div id="staffList" class="staff-list">
                         </div>
@@ -568,7 +639,7 @@
                             <button type="button" class="btn btn-small btn-outline" onclick="openAdvancedParamModal('intro')" style="margin-top: 12px;">
                                 + 添加高级参数
                             </button>
-                            <p class="help-text">用于设置 lbgcolor、ltcolor、rbdcolor、LDC 等 Introduction 模板参数及输出选项（groupN/listN 由上方制作人员列表自动生成），点击添加后选择参数即可查看说明。</p>
+                            <p class="help-text">额外设置制作人员一览的样式或输出选项。</p>
                         </div>
                     </section>
 
@@ -584,14 +655,14 @@
                                     <span>本站用户</span>
                                 </label>
                             </div>
-                            <p class="help-text">歌词翻译者的名称。勾选"本站用户"将生成[[User:翻译者|翻译者]]格式。</p>
+
                         </div>
 
                         <div id="translationSourceGroup">
                             <div class="form-group">
                                 <label for="translationSource">翻译来源</label>
                                 <input type="text" id="translationSource" name="translationSource" placeholder="如：https://home.gamer.com.tw/artwork.php?sn=5924403">
-                                <p class="help-text">翻译转载的来源链接。</p>
+
                             </div>
                         </div>
 
@@ -599,19 +670,20 @@
                             <div class="form-group">
                                 <label for="translationSourceName">来源网站名</label>
                                 <input type="text" id="translationSourceName" name="translationSourceName" placeholder="如：巴哈姆特">
-                                <p class="help-text">来源网站的名称。</p>
+
                             </div>
                         </div>
 
                         <div class="form-group">
                             <label for="lyricsTemplate">歌词模板</label>
-                            <select id="lyricsTemplate" name="lyricsTemplate">
+                            <select id="lyricsTemplate" name="lyricsTemplate" onchange="toggleLyricsTemplateOptions()">
                                 <option value="LyricsKai">LyricsKai（标准）</option>
                                 <option value="LyricsKai/colors">LyricsKai/colors（多歌手配色）</option>
                                 <option value="LyricsKai/hover">LyricsKai/hover（悬停模式）</option>
                                 <option value="LyricsKai/colors/hover">LyricsKai/colors/hover（多歌手配色 + 悬停）</option>
+                                <option value="LyricsKai/Roma">LyricsKai/Roma（全文罗马字）</option>
                             </select>
-                            <p class="help-text">选择歌词模板。<a href="https://voca.wiki/Template:LyricsKai/colors" target="_blank">Template:LyricsKai/colors</a> 支持多歌手颜色标注；hover 系列用于悬停显示样式。</p>
+
                         </div>
 
                         <div class="form-group">
@@ -620,7 +692,7 @@
                             <button type="button" class="btn btn-small btn-outline" onclick="openAdvancedParamModal('lyrics')" style="margin-top: 12px;">
                                 + 添加高级参数
                             </button>
-                            <p class="help-text">用于设置 width、llang、rlang、lstyle、rstyle、containerstyle、colors 等 LyricsKai 模板参数及输出选项，点击添加后选择参数即可查看说明。</p>
+                            <p class="help-text">额外设置歌词框样式或输出选项。</p>
                         </div>
 
                         <div class="form-group">
@@ -635,13 +707,7 @@
                                     <span>振假名</span>
                                 </label>
                             </div>
-                            <div style="margin-top: 8px;">
-                                <label class="checkbox-label">
-                                    <input type="checkbox" id="lyricsNotJapanese" name="lyricsNotJapanese" onchange="toggleLyricsLanguage()">
-                                    <span>原文不是日文（隐藏振假名选项）</span>
-                                </label>
-                            </div>
-                            <p class="help-text">歌曲的原始歌词。<strong>请勿使用机器翻译！</strong>勾选"振假名"将使用{{振假名}}模板包裹原文；也可在原文中直接使用 {{Photrans|汉字|假名}} 行内注音。hover 模板支持在原文/译文行尾使用 #HoverWithNextLine、#NoHover 标记。</p>
+                            <p class="help-text"><strong>请勿使用机器翻译！</strong>可使用 {{Photrans|汉字|假名}} 行内注音；hover 模板支持行尾 #HoverWithNextLine、#NoHover 标记。</p>
                         </div>
 
                         <div class="form-group">
@@ -649,19 +715,34 @@
                                 歌词译文
                                 <span id="translatedLineCount" class="line-count"></span>
                             </label>
-                            <textarea id="lyricsTranslated" name="lyricsTranslated" rows="6" placeholder="请粘贴歌词译文..." oninput="updateLyricsLineCount()"></textarea>
-                            <p class="help-text">歌词的中文翻译。</p>
+                            <textarea id="lyricsTranslated" name="lyricsTranslated" rows="6" placeholder="请粘贴歌词译文..." oninput="updateLyricsLineCount()"></textarea>
+                        </div>
+
+                        <div class="form-group" id="lyricsRomaGroup" style="display: none;">
+                            <label for="lyricsPhotrans">
+                                罗马字歌词
+                                <span id="photransLineCount" class="line-count"></span>
+                            </label>
+                            <textarea id="lyricsPhotrans" name="lyricsPhotrans" rows="6" placeholder="请粘贴与原文逐行对应的罗马字歌词..." oninput="updateLyricsLineCount()"></textarea>
+                            <p class="help-text">对应 LyricsKai/Roma 的 photrans 参数。</p>
                         </div>
 
                         <div id="lyricsLineWarning" class="warning-box" style="display: none;">
                             <span class="warning-icon">⚠️</span>
                             <span id="lyricsLineWarningText"></span>
                         </div>
+
+                        <div class="form-group" style="margin-top: 12px;">
+                            <label class="checkbox-label standalone">
+                                <input type="checkbox" id="lyricsRestoreBK" name="lyricsRestoreBK">
+                                <span>还原BK</span>
+                            </label>
+                        </div>
                     </section>
 
                     <section class="form-section">
                         <h2><span class="section-icon">§</span>额外章节</h2>
-                        <p class="help-text" style="margin-bottom: 16px;">添加标准章节之外的章节卡片（如“相关成就”“收录游戏”“剧情解释”等），内容支持任意 wikitext。</p>
+                        <p class="help-text" style="margin-bottom: 16px;">内容支持任意 wikitext。</p>
                         <div id="extraSectionsList" class="extra-sections-list"></div>
                         <button type="button" class="btn btn-small btn-outline" onclick="addExtraSectionItem()" style="margin-top: 12px;">
                             + 添加额外章节
@@ -669,15 +750,42 @@
                     </section>
 
                     <section class="form-section">
-                        <h2><span class="section-icon">🏷️</span>其它分类</h2>
+                        <h2><span class="section-icon">🏷️</span>其它项目</h2>
                         
+                        <div class="form-group">
+                            <label>顶部模板（Songbox / tabs 之前）</label>
+                            <div id="topTemplatesList" class="additional-templates-list"></div>
+                            <button type="button" class="btn btn-small btn-outline" onclick="addTopTemplateItem()" style="margin-top: 12px;">
+                                + 添加顶部模板
+                            </button>
+                            <p class="help-text">如 VCPedia、R-15、About 等模板。</p>
+                        </div>
+
                         <div class="form-group">
                             <label>其它模板</label>
                             <div id="additionalTemplatesList" class="additional-templates-list"></div>
                             <button type="button" class="btn btn-small btn-outline" onclick="addAdditionalTemplateItem()" style="margin-top: 12px;">
                                 + 添加模板
                             </button>
-                            <p class="help-text">其它需要添加的导航模板；可填写模板名和可选的额外参数，例如模板名填 The VOCALOID Collection2024春、额外参数填 state=collapsed。</p>
+                            <p class="help-text">例如模板名 The VOCALOID Collection2024春，额外参数 state=collapsed。</p>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="checkbox-label standalone">
+                                <input type="checkbox" id="participateVocaloidCollection" name="participateVocaloidCollection" onchange="toggleVocaloidCollection()">
+                                <span>参与The VOCALOID Collection活动</span>
+                            </label>
+                            <div class="sub-options" id="vocaloidCollectionOptions" style="display: none;">
+                                <div class="form-group">
+                                    <label for="vocaloidCollectionSeason">活动场次</label>
+                                    <input type="text" id="vocaloidCollectionSeason" name="vocaloidCollectionSeason" placeholder="如：2022秋">
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="vocaloidCollectionRank">获得排名</label>
+                                    <input type="text" id="vocaloidCollectionRank" name="vocaloidCollectionRank" placeholder="如：TOP100中的第x名">
+                                </div>
+                            </div>
                         </div>
 
                         <div class="form-group">
@@ -685,7 +793,15 @@
                             <div id="additionalCategoriesList" class="category-bubble-container">
                                 <button type="button" class="btn btn-small btn-outline category-add-btn" onclick="addAdditionalCategoryItem()" title="添加分类" aria-label="添加分类">+</button>
                             </div>
-                            <p class="help-text">点击“+”添加分类；填写内容离焦后变为气泡，点击气泡可重新编辑，拖动气泡可调整顺序。</p>
+                            <p class="help-text">点击“+”添加，气泡可点击编辑、拖动排序。</p>
+                        </div>
+
+                        <div class="form-group" id="removeReferencesSectionGroup" style="display: none;">
+                            <label class="checkbox-label standalone">
+                                <input type="checkbox" id="removeReferencesSection" name="removeReferencesSection">
+                                <span>移除“注释与外部链接”章节</span>
+                            </label>
+                            <p class="help-text">省略“注释与外部链接”章节。</p>
                         </div>
                     </section>
                 </div>
@@ -695,14 +811,19 @@
                         <input type="checkbox" id="autoSaveEnabled" name="autoSaveEnabled">
                         <span>每分钟自动保存</span>
                     </label>
+                    <button type="button" id="generateBtnBottom" class="btn btn-primary">生成WikiText</button>
                     <button type="button" id="saveBtn" class="btn btn-success">暂存表单</button>
                     <button type="button" id="clearBtn" class="btn btn-danger">清空表单</button>
                     <button type="button" id="themeToggleBtn" class="btn btn-secondary theme-toggle-btn" onclick="toggleTheme()" aria-label="切换主题模式">主题：自动</button>
                 </div>
             </div>
 
-            <aside class="output-column">
-                <section class="output-section">
+            <aside class="output-column" id="outputColumn">
+                <button type="button" class="output-panel-handle" id="outputPanelToggle" onclick="toggleOutputPanel()" aria-expanded="false" aria-controls="outputPanelBody" title="展开输出卡片">
+                    <span class="output-handle-icon" id="outputHandleIcon">‹</span>
+                    <span class="output-handle-label" id="outputHandleLabel">展开</span>
+                </button>
+                <section class="output-section" id="outputPanelBody">
                     <h2><span class="section-icon">📄</span>生成的WikiText</h2>
                     <div class="output-container">
                         <textarea id="output" readonly rows="20" placeholder="点击[生成WikiText]按钮后，生成的文本将显示在这里..."></textarea>
@@ -712,13 +833,16 @@
                         <button type="button" id="generateBtn" class="btn btn-primary">生成WikiText</button>
                         <button type="button" id="copyOutputBtn" class="btn btn-secondary">复制文本</button>
                     </div>
+                    <div class="output-panel-footer">
+                        <button type="button" id="jumpToPageBtn" class="btn btn-outline" onclick="jumpToSongPage()">跳转页面</button>
+                    </div>
                 </section>
             </aside>
         </main>
 
         <footer>
             <p>VocaScribe | VOCALOID 歌曲条目生成器 For Vocawiki</p>
-            <p class="footer-note">生成后请先预览再提交。| 作者：珞珝 | Beta <span id="vocaloid-version">1015</span></p>
+            <p class="footer-note">生成后请先预览再提交。| 作者：珞珝 | Beta <span id="vocaloid-version">1016</span></p>
         </footer>
     </div>
 
@@ -788,6 +912,98 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" onclick="closeVocalistModal()">取消</button>
                 <button type="button" class="btn btn-primary" onclick="saveVocalistModal()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="tabsVersionModal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="tabsVersionModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="tabsVersionModalTitle">添加版本</h3>
+                <button type="button" class="modal-close" onclick="closeTabsVersionModal()" aria-label="关闭">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="tabsVersionLabel">版本标签名</label>
+                    <input type="text" id="tabsVersionLabel" placeholder="如：重制版 / V flower版">
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionVocalist">演唱（原始 wikitext，留空沿用主版本）</label>
+                    <input type="text" id="tabsVersionVocalist" placeholder="如：[[镜音铃|{{lj|鏡音リン}}]]">
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionSongName">歌曲名称（原始 wikitext，留空沿用主版本）</label>
+                    <input type="text" id="tabsVersionSongName" placeholder="留空沿用主版本歌曲名称">
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionProducer">P主（原始 wikitext，留空沿用主版本）</label>
+                    <input type="text" id="tabsVersionProducer" placeholder="留空沿用主版本 P主">
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionImage">图片文件名（留空沿用主版本）</label>
+                    <input type="text" id="tabsVersionImage" placeholder="如：remake.jpg">
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionImageInfo">图片信息（原始 wikitext，留空沿用主版本）</label>
+                    <input type="text" id="tabsVersionImageInfo" placeholder="如：Illustration by {{lj|仕事して}}P">
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionColor">颜色（留空沿用主版本）</label>
+                    <input type="text" id="tabsVersionColor" placeholder="如：#192850;color:#FFFFFF">
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionHonor">荣誉题头（原始 wikitext，留空不生成）</label>
+                    <textarea id="tabsVersionHonor" rows="2" placeholder="如：{{虚拟歌手歌曲荣誉题头|VOCALOID|nrank=1}}"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionExtraParams">额外 Songbox 参数（每行 key=value）</label>
+                    <textarea id="tabsVersionExtraParams" rows="3" placeholder="如：nnd_id=sm9549835&#10;投稿时间=2010-01-31&#10;UP主=夜溶茶"></textarea>
+                    <p class="help-text">key 留空（如 nnd_id=）可移除继承自首版本的对应参数。</p>
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionSubmissionCards">版本投稿卡片（原始 wikitext，留空沿用主版本）</label>
+                    <textarea id="tabsVersionSubmissionCards" rows="3" placeholder="如：{{VOCALOID Songbox/card|nnd|sm...|2017-04-28|再生=46,000+|class=deleted}}&#10;{{VOCALOID Songbox/card|yt|...|2017-06-11}}"></textarea>
+                    <p class="help-text">填写后将覆盖继承自主版本的“投稿”参数，支持多行多张卡片。</p>
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionPostText">版本投稿文（原始 wikitext，留空不显示）</label>
+                    <textarea id="tabsVersionPostText" rows="3" placeholder="如：{{Cquote|……|P主投稿文}}"></textarea>
+                    <p class="help-text">仅当 Tabs“投稿文位置”为“各版本标签内”时生效。</p>
+                </div>
+                <div class="form-group">
+                    <label for="tabsVersionIntro">版本简介（原始 wikitext，可留空）</label>
+                    <textarea id="tabsVersionIntro" rows="4" placeholder="如：本版本是重制版……；可包含 Cquote、补充段落等任意 wikitext。"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" onclick="closeTabsVersionModal()">取消</button>
+                <button type="button" class="btn btn-primary" onclick="saveTabsVersionModal()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="songNameModal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="songNameModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="songNameModalTitle">歌曲名称复杂格式</h3>
+                <button type="button" class="modal-close" onclick="closeSongNameModal()" aria-label="关闭">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="songNameAutoPreview">当前自动格式</label>
+                    <textarea id="songNameAutoPreview" rows="3" readonly></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="songNameModalInput">Songbox「歌曲名称」原始 wikitext</label>
+                    <textarea id="songNameModalInput" rows="5" placeholder="如：{{lj|原名}}&lt;br&gt;译名1、译名2"></textarea>
+                    <p class="help-text">支持 &lt;br&gt;、粗体、链接及多个译名等任意 wikitext；留空则使用自动格式。</p>
+                </div>
+            </div>
+            <div class="modal-footer song-name-modal-footer">
+                <button type="button" class="btn btn-outline" onclick="fillSongNameModalAuto()">填入自动格式</button>
+                <button type="button" class="btn btn-outline" onclick="clearSongNameModalOverride()">恢复自动生成</button>
+                <button type="button" class="btn btn-secondary" onclick="closeSongNameModal()">取消</button>
+                <button type="button" class="btn btn-primary" onclick="saveSongNameModal()">确定</button>
             </div>
         </div>
     </div>
