@@ -1,5 +1,5 @@
 // VocaScribe 版本号
-const VOCASCRIBE_VERSION = '1014';
+const VOCASCRIBE_VERSION = '1015';
 const THEME_STORAGE_KEY = 'vocaScribeTheme';
 let draggingElement = null;
 
@@ -1481,6 +1481,7 @@ let formSectionElements = [];
 let formLayoutFrame = null;
 let formLayoutInitialized = false;
 let formLayoutResizeObserver = null;
+let formLayoutFocusOutBound = false;
 
 function getFormColumnCount(containerWidth) {
     if (window.innerWidth < 1200) return 1;
@@ -1491,14 +1492,73 @@ function getFormColumnCount(containerWidth) {
     return 1;
 }
 
+function isFormTextEditingFocused() {
+    const active = document.activeElement;
+    if (!active) return false;
+    if (active.isContentEditable) return true;
+    const tag = active.tagName;
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+        const type = (active.type || 'text').toLowerCase();
+        return ['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'time', 'datetime-local', 'month', 'week'].includes(type);
+    }
+    return false;
+}
+
+function getGreedyColumnAssignments(heights, columnCount, gap) {
+    const totals = new Array(columnCount).fill(0);
+    const assignments = new Array(heights.length);
+    heights.forEach((height, index) => {
+        let target = 0;
+        for (let i = 1; i < columnCount; i++) {
+            if (totals[i] < totals[target]) target = i;
+        }
+        totals[target] += height + gap;
+        assignments[index] = target;
+    });
+    return assignments;
+}
+
 function layoutFormColumns() {
     formLayoutFrame = null;
     if (!formColumnsContainer || formSectionElements.length === 0) return;
+    if (isFormTextEditingFocused()) return;
     const containerWidth = formColumnsContainer.clientWidth;
     if (!containerWidth) return;
     const columnCount = getFormColumnCount(containerWidth);
-    formColumnsContainer.style.gridTemplateColumns = `repeat(${columnCount}, minmax(0, 1fr))`;
+    const existingColumns = [...formColumnsContainer.querySelectorAll(':scope > .form-column')];
+    const allSectionsInColumns = existingColumns.length > 0 &&
+        formSectionElements.every(section => existingColumns.includes(section.parentElement));
 
+    // 单列布局形成后不再重建 DOM，避免移动聚焦中的输入框导致移动端键盘收起
+    if (columnCount === 1 && existingColumns.length === 1 && allSectionsInColumns) {
+        formColumnsContainer.style.gridTemplateColumns = 'minmax(0, 1fr)';
+        return;
+    }
+
+    const structuralRebuildNeeded = existingColumns.length !== columnCount ||
+        !allSectionsInColumns ||
+        existingColumns.some(column => [...column.children].some(child => !child.classList.contains('form-section')));
+
+    if (!structuralRebuildNeeded) {
+        // 列数未变化时仅按实际高度重新计算归属；若布局一致则完全不动 DOM
+        const heights = formSectionElements.map(section => section.getBoundingClientRect().height);
+        const assignments = getGreedyColumnAssignments(heights, columnCount, 20);
+        const expectedOrder = existingColumns.map(() => []);
+        formSectionElements.forEach((section, index) => expectedOrder[assignments[index]].push(section));
+        const orderUnchanged = existingColumns.every((column, index) => {
+            const currentSections = [...column.children].filter(child => child.classList.contains('form-section'));
+            return currentSections.length === expectedOrder[index].length &&
+                currentSections.every((section, i) => section === expectedOrder[index][i]);
+        });
+        if (orderUnchanged) return;
+        existingColumns.forEach((column, index) => {
+            expectedOrder[index].forEach(section => column.appendChild(section));
+        });
+        return;
+    }
+
+    formColumnsContainer.style.gridTemplateColumns = `repeat(${columnCount}, minmax(0, 1fr))`;
     const formActions = formColumnsContainer.querySelector(':scope > .form-actions');
     if (formActions) formActions.remove();
 
@@ -1517,15 +1577,9 @@ function layoutFormColumns() {
         // 先在目标列宽下测量每张卡片高度，再按当前最短列依次分配，实现动态平衡
         formSectionElements.forEach(section => columns[0].appendChild(section));
         const heights = formSectionElements.map(section => section.getBoundingClientRect().height);
-        const totals = new Array(columnCount).fill(0);
-        const gap = 20;
+        const assignments = getGreedyColumnAssignments(heights, columnCount, 20);
         formSectionElements.forEach((section, index) => {
-            let target = 0;
-            for (let i = 1; i < columnCount; i++) {
-                if (totals[i] < totals[target]) target = i;
-            }
-            totals[target] += heights[index] + gap;
-            columns[target].appendChild(section);
+            columns[assignments[index]].appendChild(section);
         });
     }
 
@@ -1533,6 +1587,7 @@ function layoutFormColumns() {
 }
 
 function scheduleFormLayout() {
+    if (isFormTextEditingFocused()) return;
     if (formLayoutFrame !== null) return;
     formLayoutFrame = requestAnimationFrame(layoutFormColumns);
 }
@@ -1548,6 +1603,12 @@ function initFormColumnLayout() {
     formLayoutInitialized = true;
     layoutFormColumns();
     window.addEventListener('resize', scheduleFormLayout);
+    if (!formLayoutFocusOutBound) {
+        document.addEventListener('focusout', function () {
+            scheduleFormLayout();
+        });
+        formLayoutFocusOutBound = true;
+    }
     if (typeof ResizeObserver !== 'undefined') {
         formLayoutResizeObserver = new ResizeObserver(function () {
             scheduleFormLayout();
