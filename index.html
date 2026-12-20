@@ -46,55 +46,60 @@
                                     <input type="checkbox" id="songNameOriginalLj" name="songNameOriginalLj" checked>
                                     <span>日文文本</span>
                                 </label>
-                            </div>
+                            </div>
+
                         </div>
 
                         <div class="form-group">
                             <label for="songNameTranslated">歌曲译名</label>
-                            <input type="text" id="songNameTranslated" name="songNameTranslated" placeholder="如：催眠者">
+                            <input type="text" id="songNameTranslated" name="songNameTranslated" placeholder="如：催眠者">
+
                         </div>
 
                         <div class="form-group" id="songNameEnglishGroup" style="display: none;">
                             <label for="songNameEnglish">英文名称</label>
-                            <input type="text" id="songNameEnglish" name="songNameEnglish" placeholder="如：Mesmerizer" oninput="updateTitleReplacementUI()">
+                            <input type="text" id="songNameEnglish" name="songNameEnglish" placeholder="如：Mesmerizer">
+
                         </div>
 
                         <div class="form-group">
-                            <label for="titleReplacement">标题替换</label>
-                            <select id="titleReplacement" name="titleReplacement" onchange="updateTitleReplacementUI()">
-                                <option value="none">不替换（默认）</option>
-                                <option value="original">替换为原名</option>
-                                <option value="english" id="titleReplacementEnglishOption" hidden disabled>替换为英文名</option>
-                            </select>
-                            <p class="help-text" id="titleReplacementHelp">是否在页面开头添加标题替换。</p>
+                            <label class="checkbox-label title-replacement-option">
+                                <input type="checkbox" id="titleReplacement" name="titleReplacement">
+                                <span>标题替换</span>
+                            </label>
                         </div>
 
                         <div class="form-group">
-                            <label>歌曲名称复杂格式</label>
-                            <button type="button" class="btn btn-small btn-outline" onclick="openSongNameModal()">编辑歌曲名称格式</button>
+                            <button type="button" class="btn btn-small btn-outline" onclick="openSongNameModal()">自定义 Songbox 歌曲名格式</button>
                             <p class="help-text" id="customSongNameStatus">当前：自动生成</p>
                             <textarea id="customSongNameMarkup" name="customSongNameMarkup" style="display: none;"></textarea>
                         </div>
 
                         <div class="form-group required">
-                            <label for="producerName">P主名称 <span class="required-mark">*</span></label>
-                            <div class="input-with-option">
-                                <input type="text" id="producerName" name="producerName" placeholder="如：サツキ">
+                            <div class="producer-entry-row">
+                                <div class="producer-field">
+                                    <label for="producerName">P主名称 <span class="required-mark">*</span></label>
+                                    <input type="text" id="producerName" name="producerName" placeholder="如：サツキ">
+                                </div>
+                                <div class="producer-field" id="producerEntryNameGroup" style="display: none;">
+                                    <label for="producerEntryName">P主条目名</label>
+                                    <input type="text" id="producerEntryName" name="producerEntryName" placeholder="如：Satsuki">
+                                </div>
+                            </div>
+                            <div class="producer-option-row">
                                 <label class="checkbox-label">
                                     <input type="checkbox" id="producerNameLj" name="producerNameLj" checked>
                                     <span>日文文本</span>
                                 </label>
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="producerDead" name="producerDead">
+                                    <span class="death-mark">示亡</span>
+                                </label>
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="producerEntryNameDifferent" name="producerEntryNameDifferent" onchange="toggleProducerEntryNameField()">
+                                    <span>条目名不同</span>
+                                </label>
                             </div>
-                            <div id="producerEntryNameGroup" style="margin-top: 8px;">
-                                <label for="producerEntryName">P主条目名</label>
-                                <input type="text" id="producerEntryName" name="producerEntryName" placeholder="如：Satsuki（当P主名与条目名不同时填写）">
-                                <p class="help-text">P主名称与 Wiki 条目名不同时填写。</p>
-                            </div>
-                            <div id="producerRawGroup" style="margin-top: 8px;">
-                                <label for="producerRawMarkup">P主特殊写法（可选，原始 wikitext）</label>
-                                <input type="text" id="producerRawMarkup" name="producerRawMarkup" placeholder="如：{{dead|wowaka}} 或 [[mothy|{{lang|ja|悪ノP}}]]">
-                                <p class="help-text">填写后替代上方生成的 P主链接，可留空。</p>
-                            </div>
                         </div>
 
                         <div class="form-group">
@@ -108,7 +113,8 @@
                             <div id="producerList" class="producer-list"></div>
                             <button type="button" class="btn btn-small btn-outline" onclick="addProducerItem()" style="margin-top: 12px;">
                                 + 添加合作P主
-                            </button>
+                            </button>
+
                         </div>
                     </section>
 
@@ -151,7 +157,8 @@
                             </div>
                             <div class="form-group">
                                 <label for="tabsExtraParams">Tabs 额外参数（可选）</label>
-                                <textarea id="tabsExtraParams" name="tabsExtraParams" rows="2" placeholder="每行一个参数，如：DefaultTab=1 或 style=max-width:100%;"></textarea>
+                                <textarea id="tabsExtraParams" name="tabsExtraParams" rows="2" placeholder="每行一个参数，如：DefaultTab=1 或 style=max-width:100%;"></textarea>
+
                             </div>
                             <div class="form-group">
                                 <label>额外版本</label>
@@ -183,7 +190,7 @@
                             <label for="imageName">封面图片文件名</label>
                             <div class="input-with-button">
                                 <input type="text" id="imageName" name="imageName" placeholder="如：催眠者_hq.jpg">
-                                <button type="button" class="btn btn-small btn-outline" onclick="window.open('https://voca.wiki/Special:Upload', '_blank')">前往上传</button>
+                                <button type="button" class="btn btn-small btn-outline" onclick="openImageUpload()">前往上传</button>
                             </div>
                             <p class="help-text">需先上传至 Wiki。</p>
                         </div>
@@ -268,7 +275,8 @@
                                 </div>
                                 <div id="customColorAdvancedGroup" style="display: none;">
                                     <label for="customColor">颜色参数</label>
-                                    <input type="text" id="customColor" name="customColor" placeholder="如：linear-gradient(to right,#2ed0ff 25%,#FFD700 50%,#fa2a48 75%);color:#FFF;">
+                                    <input type="text" id="customColor" name="customColor" placeholder="如：linear-gradient(to right,#2ed0ff 25%,#FFD700 50%,#fa2a48 75%);color:#FFF;">
+
                                 </div>
                             </div>
                         </div>
@@ -296,7 +304,8 @@
                         <div id="albumSongContainer" style="display: none;">
                             <div id="albumSongInputGroup" class="form-group">
                                 <label for="music163Link">网易云音乐单曲链接</label>
-                                <input type="text" id="music163Link" name="music163Link" placeholder="https://music.163.com/song?id=……">
+                                <input type="text" id="music163Link" name="music163Link" placeholder="https://music.163.com/song?id=……">
+
                             </div>
                             <div class="form-group" style="margin-top: 12px;">
                                 <label class="checkbox-label standalone">
@@ -474,7 +483,7 @@
                         <div id="otherSubmissionsList" class="other-submissions-list">
                         </div>
 
-                        <div class="form-group" style="margin-top: 12px;">
+                        <div class="form-group" id="addOtherSubmissionGroup" style="margin-top: 12px;">
                             <button type="button" class="btn btn-small btn-outline" onclick="addOtherSubmissionItem()">
                                 + 添加其它稿件
                             </button>
@@ -489,7 +498,8 @@
                                     <input type="checkbox" id="albumNameLj" name="albumNameLj">
                                     <span>日文文本</span>
                                 </label>
-                            </div>
+                            </div>
+
                         </div>
 
                         <div class="form-group" id="albumReleaseDateGroup" style="display:none;">
@@ -507,7 +517,8 @@
                         <div class="form-group" id="addOtherAlbumGroup" style="display:none; margin-top: 12px;">
                             <button type="button" class="btn btn-small btn-outline" onclick="addOtherAlbumItem()">
                                 + 添加其它专辑
-                            </button>
+                            </button>
+
                         </div>
                     </section>
 
@@ -531,7 +542,8 @@
 
                         <div class="form-group">
                             <label for="postTextTranslated">投稿文译文</label>
-                            <textarea id="postTextTranslated" name="postTextTranslated" rows="3" placeholder="投稿文的中文翻译..."></textarea>
+                            <textarea id="postTextTranslated" name="postTextTranslated" rows="3" placeholder="投稿文的中文翻译..."></textarea>
+
                         </div>
 
                         <div class="form-group">
@@ -545,7 +557,8 @@
                             </select>
                             <div id="postTextCreditCustomGroup" style="display: none; margin-top: 8px;">
                                 <input type="text" id="postTextCreditCustom" name="postTextCreditCustom" placeholder="如：{{lj|サツキ}}投稿文">
-                            </div>
+                            </div>
+
                         </div>
                     </section>
 
@@ -553,44 +566,63 @@
                         <h2><span class="section-icon">🎵</span>歌曲详情</h2>
                         
                         <div class="form-group required">
-                            <label for="songLanguage">歌曲语言 <span class="required-mark">*</span></label>
-                            <select id="songLanguage" name="songLanguage" onchange="toggleSongLanguageOther()">
+                            <label id="songLanguageLabel">歌曲语言 <span class="required-mark">*</span></label>
+                            <select id="songLanguage" name="songLanguage" style="display: none;" onchange="toggleSongLanguageOther()">
                                 <option value="日语">日语</option>
                                 <option value="汉语">汉语</option>
                                 <option value="英语">英语</option>
-                                <option value="韩语">韩语</option>
                                 <option value="其它">其它</option>
                             </select>
-                            <div id="songLanguageOtherGroup" style="display: none; margin-top: 8px;">
-                                <input type="text" id="songLanguageOther" name="songLanguageOther" placeholder="请输入语言名称">
+                            <input type="text" id="songLanguagePrevious" name="songLanguagePrevious" value="日语" style="display: none;">
+                            <div id="songLanguageControl" class="nationality-control segmented-control" data-count="4" role="group" aria-labelledby="songLanguageLabel">
+                                <button type="button" id="songLanguageJapaneseBtn" class="nationality-btn segmented-btn active" data-col="1" onclick="selectSongLanguage('日语')" aria-pressed="true">日语</button>
+                                <button type="button" id="songLanguageChineseBtn" class="nationality-btn segmented-btn" data-col="2" onclick="selectSongLanguage('汉语')" aria-pressed="false">汉语</button>
+                                <button type="button" id="songLanguageEnglishBtn" class="nationality-btn segmented-btn" data-col="3" onclick="selectSongLanguage('英语')" aria-pressed="false">英语</button>
+                                <button type="button" id="songLanguageOtherBtn" class="nationality-btn segmented-btn" data-col="4" onclick="toggleSongLanguageOtherMode()" aria-pressed="false">其他</button>
+                                <div id="songLanguageOtherGroup" class="nationality-other-field segmented-other-field" style="display: none;">
+                                    <input type="text" id="songLanguageOther" name="songLanguageOther" placeholder="请输入语言名称" aria-label="其他歌曲语言">
+                                </div>
                             </div>
                             <div id="chineseSongHint" class="hint-box" style="display: none;">
                                 <p>由中国籍创作者制作的汉语歌曲，在niconico或YouTube平台上的播放量达到10万。</p>
-                            </div>
+                            </div>
+
                         </div>
 
                         <div class="form-group required">
-                            <label for="songType">歌曲类型 <span class="required-mark">*</span></label>
-                            <select id="songType" name="songType" onchange="toggleSongTypeOther()">
+                            <label id="songTypeLabel">歌曲类型 <span class="required-mark">*</span></label>
+                            <select id="songType" name="songType" style="display: none;" onchange="toggleSongTypeOther()">
                                 <option value="原创">原创</option>
                                 <option value="翻唱">翻唱</option>
                                 <option value="其它">其它</option>
                             </select>
-                            <div id="songTypeOtherGroup" style="display: none; margin-top: 8px;">
-                                <input type="text" id="songTypeOther" name="songTypeOther" placeholder="请输入歌曲类型">
+                            <input type="text" id="songTypePrevious" name="songTypePrevious" value="原创" style="display: none;">
+                            <div id="songTypeControl" class="nationality-control segmented-control" data-count="3" role="group" aria-labelledby="songTypeLabel">
+                                <button type="button" id="songTypeOriginalBtn" class="nationality-btn segmented-btn active" data-col="1" onclick="selectSongType('原创')" aria-pressed="true">原创</button>
+                                <button type="button" id="songTypeCoverBtn" class="nationality-btn segmented-btn" data-col="2" onclick="selectSongType('翻唱')" aria-pressed="false">翻唱</button>
+                                <button type="button" id="songTypeOtherBtn" class="nationality-btn segmented-btn" data-col="3" onclick="toggleSongTypeOtherMode()" aria-pressed="false">其他</button>
+                                <div id="songTypeOtherGroup" class="nationality-other-field segmented-other-field" style="display: none;">
+                                    <input type="text" id="songTypeOther" name="songTypeOther" placeholder="请输入歌曲类型" aria-label="其他歌曲类型">
+                                </div>
                             </div>
                             <p class="help-text">选择“翻唱”时会自动添加翻唱歌曲分类。</p>
                         </div>
 
                         <div class="form-group">
-                            <label for="producerNationality">P主国籍</label>
-                            <select id="producerNationality" name="producerNationality" onchange="toggleOtherNationality()">
+                            <label id="producerNationalityLabel">P主国籍</label>
+                            <select id="producerNationality" name="producerNationality" style="display: none;" onchange="toggleOtherNationality()">
                                 <option value="日本">日本</option>
                                 <option value="中国">中国</option>
                                 <option value="其它">其它</option>
                             </select>
-                            <div id="otherNationalityGroup" style="display: none; margin-top: 8px;">
-                                <input type="text" id="otherNationality" name="otherNationality" placeholder="请输入国籍">
+                            <input type="text" id="producerNationalityPrevious" name="producerNationalityPrevious" value="日本" style="display: none;">
+                            <div id="producerNationalityControl" class="nationality-control segmented-control" data-count="3" role="group" aria-labelledby="producerNationalityLabel">
+                                <button type="button" id="nationalityJapanBtn" class="nationality-btn segmented-btn active" data-col="1" onclick="selectProducerNationality('日本')" aria-pressed="true">日本</button>
+                                <button type="button" id="nationalityChinaBtn" class="nationality-btn segmented-btn" data-col="2" onclick="selectProducerNationality('中国')" aria-pressed="false">中国</button>
+                                <button type="button" id="nationalityOtherBtn" class="nationality-btn segmented-btn" data-col="3" onclick="toggleNationalityOtherMode()" aria-pressed="false">其他</button>
+                                <div id="otherNationalityGroup" class="nationality-other-field segmented-other-field" style="display: none;">
+                                    <input type="text" id="otherNationality" name="otherNationality" placeholder="请输入国籍" aria-label="其他国籍">
+                                </div>
                             </div>
                             <p class="help-text">用于生成国籍分类。</p>
                         </div>
@@ -602,17 +634,10 @@
                         </div>
 
                         <div class="form-group">
-                            <label class="checkbox-label standalone">
-                                <input type="checkbox" id="customIntroEnabled" name="customIntroEnabled" onchange="toggleCustomIntro()">
-                                <span>自定义简介首段</span>
-                            </label>
-                            <div id="customIntroGroup" style="display: none; margin-top: 10px;">
-                                <textarea id="customIntroText" name="customIntroText" rows="4" placeholder="将按当前填写项预填，可自由修改首段 wikitext。"></textarea>
-                                <div style="margin-top: 8px;">
-                                    <button type="button" class="btn btn-small btn-outline" onclick="resetCustomIntroText()">还原文本</button>
-                                </div>
-                                <p class="help-text">仅覆盖机械生成的简介首段，额外简介与后续段落保持不变。</p>
-                            </div>
+                            <button type="button" class="btn btn-small btn-outline" onclick="openCustomIntroModal()">自定义简介首段</button>
+                            <p class="help-text" id="customIntroStatus">当前：自动生成</p>
+                            <input type="checkbox" id="customIntroEnabled" name="customIntroEnabled" style="display: none;">
+                            <textarea id="customIntroText" name="customIntroText" style="display: none;"></textarea>
                         </div>
 
                         <div class="form-group">
@@ -675,15 +700,22 @@
                         </div>
 
                         <div class="form-group">
-                            <label for="lyricsTemplate">歌词模板</label>
-                            <select id="lyricsTemplate" name="lyricsTemplate" onchange="toggleLyricsTemplateOptions()">
+                            <label id="lyricsTemplateLabel">LyricsKai分支</label>
+                            <select id="lyricsTemplate" name="lyricsTemplate" style="display: none;" onchange="toggleLyricsTemplateOptions()">
                                 <option value="LyricsKai">LyricsKai（标准）</option>
                                 <option value="LyricsKai/colors">LyricsKai/colors（多歌手配色）</option>
                                 <option value="LyricsKai/hover">LyricsKai/hover（悬停模式）</option>
                                 <option value="LyricsKai/colors/hover">LyricsKai/colors/hover（多歌手配色 + 悬停）</option>
                                 <option value="LyricsKai/Roma">LyricsKai/Roma（全文罗马字）</option>
+                                <option value="LyricsKai/multi">LyricsKai/multi（多翻译版本）</option>
+                                <option value="LyricsKai/colors/multi">LyricsKai/colors/multi（多歌手配色 + 多翻译版本）</option>
                             </select>
-
+                            <div id="lyricsTemplateControl" class="nationality-control segmented-control" data-count="4" role="group" aria-labelledby="lyricsTemplateLabel">
+                                <button type="button" id="lyricsColorsBtn" class="nationality-btn segmented-btn lyrics-branch-btn" data-col="1" onclick="toggleLyricsBranch('colors')" aria-pressed="false">Colors</button>
+                                <button type="button" id="lyricsHoverBtn" class="nationality-btn segmented-btn lyrics-branch-btn" data-col="2" onclick="toggleLyricsBranch('hover')" aria-pressed="false">Hover</button>
+                                <button type="button" id="lyricsRomaBtn" class="nationality-btn segmented-btn lyrics-branch-btn" data-col="3" onclick="toggleLyricsBranch('roma')" aria-pressed="false">Roma</button>
+                                <button type="button" id="lyricsMultiBtn" class="nationality-btn segmented-btn lyrics-branch-btn" data-col="4" onclick="toggleLyricsBranch('multi')" aria-pressed="false">Multi</button>
+                            </div>
                         </div>
 
                         <div class="form-group">
@@ -696,33 +728,54 @@
                         </div>
 
                         <div class="form-group">
-                            <label for="lyricsOriginal">
-                                歌词原文
-                                <span id="originalLineCount" class="line-count"></span>
-                            </label>
+                            <div class="lyrics-label-row">
+                                <label for="lyricsOriginal">
+                                    歌词原文
+                                    <span id="originalLineCount" class="line-count"></span>
+                                </label>
+                                <button type="button" class="btn btn-small btn-outline lyrics-fullscreen-btn" onclick="openLyricsOriginalEditor()">全屏编辑</button>
+                            </div>
                             <textarea id="lyricsOriginal" name="lyricsOriginal" rows="6" placeholder="请粘贴歌词原文..." oninput="updateLyricsLineCount()"></textarea>
-                            <div style="margin-top: 8px;">
-                                <label class="checkbox-label" id="furiganaLabel" style="margin-left: 20px;">
+                            <div class="lyrics-aux-options">
+                                <label class="checkbox-label" id="furiganaLabel">
                                     <input type="checkbox" id="useFurigana" name="useFurigana">
                                     <span>振假名</span>
+                                </label>
+                                <label class="checkbox-label" id="photransAssistLabel" title="勾选后，在歌词原文中选中文字时显示 Photrans 插入气泡">
+                                    <input type="checkbox" id="photransAssistEnabled" name="photransAssistEnabled">
+                                    <span>Photrans辅助</span>
                                 </label>
                             </div>
                             <p class="help-text"><strong>请勿使用机器翻译！</strong>可使用 {{Photrans|汉字|假名}} 行内注音；hover 模板支持行尾 #HoverWithNextLine、#NoHover 标记。</p>
                         </div>
 
-                        <div class="form-group">
-                            <label for="lyricsTranslated">
-                                歌词译文
-                                <span id="translatedLineCount" class="line-count"></span>
-                            </label>
-                            <textarea id="lyricsTranslated" name="lyricsTranslated" rows="6" placeholder="请粘贴歌词译文..." oninput="updateLyricsLineCount()"></textarea>
+                        <div class="form-group" id="lyricsTranslatedGroup">
+                            <div class="lyrics-label-row">
+                                <label for="lyricsTranslated">
+                                    歌词译文
+                                    <span id="translatedLineCount" class="line-count"></span>
+                                </label>
+                                <button type="button" class="btn btn-small btn-outline lyrics-fullscreen-btn" onclick="openLyricsTranslatedEditor()">全屏编辑</button>
+                            </div>
+                            <textarea id="lyricsTranslated" name="lyricsTranslated" rows="6" placeholder="请粘贴歌词译文..." oninput="updateLyricsLineCount()"></textarea>
+
+                        </div>
+
+                        <div class="form-group" id="lyricsMultiGroup" style="display: none;">
+                            <label>歌词译文</label>
+                            <div id="lyricsMultiList" class="lyrics-multi-list"></div>
+                            <button type="button" id="addLyricsMultiVersionBtn" class="btn btn-small btn-outline" onclick="addLyricsMultiVersion()" style="margin-top: 12px;">+ 添加译文</button>
+                            <p class="help-text">每个译文对应多列歌词中的一列；可拖动调整顺序。</p>
                         </div>
 
                         <div class="form-group" id="lyricsRomaGroup" style="display: none;">
-                            <label for="lyricsPhotrans">
-                                罗马字歌词
-                                <span id="photransLineCount" class="line-count"></span>
-                            </label>
+                            <div class="lyrics-label-row">
+                                <label for="lyricsPhotrans">
+                                    罗马字歌词
+                                    <span id="photransLineCount" class="line-count"></span>
+                                </label>
+                                <button type="button" class="btn btn-small btn-outline lyrics-fullscreen-btn" onclick="openLyricsPhotransEditor()">全屏编辑</button>
+                            </div>
                             <textarea id="lyricsPhotrans" name="lyricsPhotrans" rows="6" placeholder="请粘贴与原文逐行对应的罗马字歌词..." oninput="updateLyricsLineCount()"></textarea>
                             <p class="help-text">对应 LyricsKai/Roma 的 photrans 参数。</p>
                         </div>
@@ -812,6 +865,7 @@
                         <span>每分钟自动保存</span>
                     </label>
                     <button type="button" id="generateBtnBottom" class="btn btn-primary">生成WikiText</button>
+                    <button type="button" id="relayoutBtn" class="btn btn-secondary" onclick="rebalanceFormColumns()">自动重排页面</button>
                     <button type="button" id="saveBtn" class="btn btn-success">暂存表单</button>
                     <button type="button" id="clearBtn" class="btn btn-danger">清空表单</button>
                     <button type="button" id="themeToggleBtn" class="btn btn-secondary theme-toggle-btn" onclick="toggleTheme()" aria-label="切换主题模式">主题：自动</button>
@@ -842,7 +896,7 @@
 
         <footer>
             <p>VocaScribe | VOCALOID 歌曲条目生成器 For Vocawiki</p>
-            <p class="footer-note">生成后请先预览再提交。| 作者：珞珝 | Beta <span id="vocaloid-version">1016</span></p>
+            <p class="footer-note">生成后请先预览再提交。| 作者：珞珝 | Beta <span id="vocaloid-version">1017</span></p>
         </footer>
     </div>
 
@@ -985,16 +1039,16 @@
     <div id="songNameModal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="songNameModalTitle">
         <div class="modal-content">
             <div class="modal-header">
-                <h3 id="songNameModalTitle">歌曲名称复杂格式</h3>
+                <h3 id="songNameModalTitle">自定义 Songbox 歌曲名格式</h3>
                 <button type="button" class="modal-close" onclick="closeSongNameModal()" aria-label="关闭">×</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
-                    <label for="songNameAutoPreview">当前自动格式</label>
-                    <textarea id="songNameAutoPreview" rows="3" readonly></textarea>
+                    <label>自动wikitext格式</label>
+                    <div id="songNameAutoPreview" class="song-name-auto-preview"></div>
                 </div>
                 <div class="form-group">
-                    <label for="songNameModalInput">Songbox「歌曲名称」原始 wikitext</label>
+                    <label for="songNameModalInput">自定义wikitext</label>
                     <textarea id="songNameModalInput" rows="5" placeholder="如：{{lj|原名}}&lt;br&gt;译名1、译名2"></textarea>
                     <p class="help-text">支持 &lt;br&gt;、粗体、链接及多个译名等任意 wikitext；留空则使用自动格式。</p>
                 </div>
@@ -1004,6 +1058,32 @@
                 <button type="button" class="btn btn-outline" onclick="clearSongNameModalOverride()">恢复自动生成</button>
                 <button type="button" class="btn btn-secondary" onclick="closeSongNameModal()">取消</button>
                 <button type="button" class="btn btn-primary" onclick="saveSongNameModal()">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="customIntroModal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="customIntroModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="customIntroModalTitle">自定义简介首段</h3>
+                <button type="button" class="modal-close" onclick="closeCustomIntroModal()" aria-label="关闭">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>自动wikitext格式</label>
+                    <div id="customIntroAutoPreview" class="song-name-auto-preview"></div>
+                </div>
+                <div class="form-group">
+                    <label for="customIntroModalInput">自定义wikitext</label>
+                    <textarea id="customIntroModalInput" rows="5" placeholder="将按当前填写项预填，可自由修改首段 wikitext。"></textarea>
+                    <p class="help-text">仅覆盖机械生成的简介首段，额外简介与后续段落保持不变。</p>
+                </div>
+            </div>
+            <div class="modal-footer song-name-modal-footer">
+                <button type="button" class="btn btn-outline" onclick="fillCustomIntroModalAuto()">填入自动格式</button>
+                <button type="button" class="btn btn-outline" onclick="clearCustomIntroModalOverride()">恢复自动生成</button>
+                <button type="button" class="btn btn-secondary" onclick="closeCustomIntroModal()">取消</button>
+                <button type="button" class="btn btn-primary" onclick="saveCustomIntroModal()">确定</button>
             </div>
         </div>
     </div>
@@ -1037,6 +1117,119 @@
             </div>
         </div>
     </div>
+
+    <div id="lyricsOriginalEditorModal" class="modal-overlay lyrics-fullscreen-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="lyricsOriginalEditorTitle">
+        <div class="modal-content lyrics-fullscreen-content">
+            <div class="modal-header">
+                <h3 id="lyricsOriginalEditorTitle">全屏编辑 - 歌词原文</h3>
+                <button type="button" class="modal-close" onclick="closeLyricsOriginalEditor()" aria-label="关闭">×</button>
+            </div>
+            <div class="modal-body lyrics-fullscreen-body">
+                <div class="lyrics-editor-frame">
+                    <div class="lyrics-editor-gutter" id="originalEditorGutter" aria-hidden="true"></div>
+                    <textarea id="originalEditorTextarea" class="lyrics-editor-textarea" wrap="off" spellcheck="false" placeholder="请粘贴歌词原文..."></textarea>
+                </div>
+                <div class="lyrics-editor-options">
+                    <label class="checkbox-label" id="fullscreenOriginalFuriganaLabel">
+                        <input type="checkbox" id="fullscreenOriginalFurigana">
+                        <span>振假名</span>
+                    </label>
+                    <label class="checkbox-label" id="fullscreenOriginalPhotransAssistLabel" title="与歌词原文下方的 Photrans辅助 复选框同步">
+                        <input type="checkbox" id="fullscreenOriginalPhotransAssist">
+                        <span>Photrans辅助</span>
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <label class="checkbox-label lyrics-editor-line-number-toggle">
+                    <input type="checkbox" id="originalEditorLineNumbers" checked onchange="toggleLyricsEditorLineNumbers('original', this.checked)">
+                    <span>行号显示</span>
+                </label>
+                <button type="button" class="btn btn-primary" onclick="closeLyricsOriginalEditor()">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="lyricsTranslatedEditorModal" class="modal-overlay lyrics-fullscreen-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="lyricsTranslatedEditorTitle">
+        <div class="modal-content lyrics-fullscreen-content">
+            <div class="modal-header">
+                <div class="lyrics-editor-title-group">
+                    <h3 id="lyricsTranslatedEditorTitle">全屏编辑 - 歌词译文</h3>
+                    <input type="text" id="translatedEditorNameInput" class="lyrics-editor-name-input" style="display: none;" placeholder="译文名称" aria-label="译文名称" oninput="onTranslatedEditorNameInput()">
+                </div>
+                <div class="lyrics-editor-mode-switch" role="group" aria-label="编辑模式">
+                    <button type="button" id="translatedEditorNormalModeBtn" class="btn btn-small btn-outline lyrics-editor-mode-btn active" onclick="setTranslatedEditorMode('normal')" aria-pressed="true">普通模式</button>
+                    <button type="button" id="translatedEditorCompareModeBtn" class="btn btn-small btn-outline lyrics-editor-mode-btn" onclick="setTranslatedEditorMode('compare')" aria-pressed="false">对照模式</button>
+                </div>
+                <button type="button" class="modal-close" onclick="closeLyricsTranslatedEditor()" aria-label="关闭">×</button>
+            </div>
+            <div class="modal-body lyrics-fullscreen-body">
+                <div id="translatedEditorLayout" class="lyrics-editor-layout">
+                    <div id="translatedCompareOriginalPane" class="lyrics-compare-pane" style="display: none;">
+                        <div class="lyrics-compare-pane-title">歌词原文（只读对照）</div>
+                        <div class="lyrics-editor-frame lyrics-editor-readonly-frame">
+                            <div class="lyrics-editor-gutter" id="compareOriginalGutter" aria-hidden="true"></div>
+                            <div class="lyrics-editor-readonly" id="compareOriginalLines"></div>
+                        </div>
+                    </div>
+                    <div class="lyrics-compare-pane lyrics-translation-pane">
+                        <div class="lyrics-compare-pane-title" id="translatedPaneTitle" style="display: none;">歌词译文</div>
+                        <div class="lyrics-editor-frame">
+                            <div class="lyrics-editor-gutter" id="translatedEditorGutter" aria-hidden="true"></div>
+                            <textarea id="translatedEditorTextarea" class="lyrics-editor-textarea" wrap="off" spellcheck="false" placeholder="请粘贴歌词译文..."></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <label class="checkbox-label lyrics-editor-line-number-toggle">
+                    <input type="checkbox" id="translatedEditorLineNumbers" checked onchange="toggleLyricsEditorLineNumbers('translated', this.checked)">
+                    <span>行号显示</span>
+                </label>
+                <button type="button" class="btn btn-primary" onclick="closeLyricsTranslatedEditor()">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="lyricsPhotransEditorModal" class="modal-overlay lyrics-fullscreen-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="lyricsPhotransEditorTitle">
+        <div class="modal-content lyrics-fullscreen-content">
+            <div class="modal-header">
+                <h3 id="lyricsPhotransEditorTitle">全屏编辑 - 罗马字歌词</h3>
+                <div class="lyrics-editor-mode-switch" role="group" aria-label="编辑模式">
+                    <button type="button" id="photransEditorNormalModeBtn" class="btn btn-small btn-outline lyrics-editor-mode-btn active" onclick="setPhotransEditorMode('normal')" aria-pressed="true">普通模式</button>
+                    <button type="button" id="photransEditorCompareModeBtn" class="btn btn-small btn-outline lyrics-editor-mode-btn" onclick="setPhotransEditorMode('compare')" aria-pressed="false">对照模式</button>
+                </div>
+                <button type="button" class="modal-close" onclick="closeLyricsPhotransEditor()" aria-label="关闭">×</button>
+            </div>
+            <div class="modal-body lyrics-fullscreen-body">
+                <div id="photransEditorLayout" class="lyrics-editor-layout">
+                    <div id="photransCompareOriginalPane" class="lyrics-compare-pane" style="display: none;">
+                        <div class="lyrics-compare-pane-title">歌词原文（只读对照）</div>
+                        <div class="lyrics-editor-frame lyrics-editor-readonly-frame">
+                            <div class="lyrics-editor-gutter" id="photransCompareOriginalGutter" aria-hidden="true"></div>
+                            <div class="lyrics-editor-readonly" id="photransCompareOriginalLines"></div>
+                        </div>
+                    </div>
+                    <div class="lyrics-compare-pane lyrics-translation-pane">
+                        <div class="lyrics-compare-pane-title" id="photransPaneTitle" style="display: none;">罗马字歌词</div>
+                        <div class="lyrics-editor-frame">
+                            <div class="lyrics-editor-gutter" id="photransEditorGutter" aria-hidden="true"></div>
+                            <textarea id="photransEditorTextarea" class="lyrics-editor-textarea" wrap="off" spellcheck="false" placeholder="请粘贴与原文逐行对应的罗马字歌词..."></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <label class="checkbox-label lyrics-editor-line-number-toggle">
+                    <input type="checkbox" id="photransEditorLineNumbers" checked onchange="toggleLyricsEditorLineNumbers('photrans', this.checked)">
+                    <span>行号显示</span>
+                </label>
+                <button type="button" class="btn btn-primary" onclick="closeLyricsPhotransEditor()">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <button type="button" id="photransSelectionBubble" class="photrans-selection-bubble" tabindex="-1" aria-hidden="true" title="将选中文本包裹为 {{photrans|选中文本|}}">Photrans</button>
 
     <script src="app.js"></script>
 </body>

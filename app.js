@@ -1,5 +1,5 @@
 // VocaScribe 版本号
-const VOCASCRIBE_VERSION = '1016';
+const VOCASCRIBE_VERSION = '1017';
 const THEME_STORAGE_KEY = 'vocaScribeTheme';
 let draggingElement = null;
 
@@ -189,14 +189,30 @@ function formatAlbumList(albums, includePrimary = true) {
     }
 }
 
-function formatProducerLink(name, entryName, lj) {
+function isRawProducerMarkup(source) {
+    const value = (source || '').trim();
+    if (!value) return false;
+    return /\[\[|\]\]|\{\{|\}\}|<[^>]+>|'{2,}|\[(?:https?:)?\/\//i.test(value);
+}
+
+function formatProducerLink(name, entryName, lj, dead) {
     const trimmedName = (name || '').trim();
     if (!trimmedName) return '';
-    const trimmedEntry = (entryName || '').trim();
-    if (lj) {
-        return trimmedEntry ? `[[${trimmedEntry}|${applyLjTemplate(trimmedName, true)}]]` : applyLjTemplate(`[[${trimmedName}]]`, true);
+    let link;
+    if (isRawProducerMarkup(trimmedName)) {
+        link = trimmedName;
+    } else {
+        const trimmedEntry = (entryName || '').trim();
+        if (lj) {
+            link = trimmedEntry ? `[[${trimmedEntry}|${applyLjTemplate(trimmedName, true)}]]` : applyLjTemplate(`[[${trimmedName}]]`, true);
+        } else {
+            link = trimmedEntry ? `[[${trimmedEntry}|${trimmedName}]]` : `[[${trimmedName}]]`;
+        }
     }
-    return trimmedEntry ? `[[${trimmedEntry}|${trimmedName}]]` : `[[${trimmedName}]]`;
+    if (dead) {
+        link = `{{dead|${link}}}`;
+    }
+    return link;
 }
 
 function joinChineseNameList(items) {
@@ -324,28 +340,95 @@ function initProducerList() {
     if (list) list.innerHTML = '';
 }
 
+function toggleProducerEntryNameField() {
+    const checkbox = document.getElementById('producerEntryNameDifferent');
+    const group = document.getElementById('producerEntryNameGroup');
+    if (!group) return;
+    group.style.display = checkbox && checkbox.checked ? 'block' : 'none';
+}
+
+function toggleProducerItemEntryField(item) {
+    if (!item) return;
+    const checkbox = item.querySelector('[data-field="producerEntryNameDifferent"]');
+    const entryField = item.querySelector('.producer-entry-field');
+    if (entryField) {
+        entryField.style.display = checkbox && checkbox.checked ? 'block' : 'none';
+    }
+}
+
 function addProducerItem(producer = {}) {
     const list = document.getElementById('producerList');
     if (!list) return;
     const itemId = producerItemId++;
     const item = document.createElement('div');
     item.className = 'producer-item';
+    item.draggable = true;
     item.dataset.itemId = itemId;
     item.innerHTML = `
-        <input type="text" class="producer-name" placeholder="合作P主名" data-field="producerName">
-        <input type="text" class="producer-entry-name" placeholder="条目名（可选）" data-field="producerEntryName">
-        <label class="checkbox-label">
-            <input type="checkbox" data-field="producerLj" checked>
-            <span>日文文本</span>
-        </label>
-        <button type="button" class="btn-remove" onclick="removeProducerItem(${itemId})">×</button>
-        <input type="text" class="producer-raw-markup" placeholder="原始 wikitext（可选，替代上方生成的链接）" data-field="producerRawMarkup">
+        <div class="producer-item-header">
+            <span class="drag-handle" title="拖动调整顺序">☰</span>
+            <div class="producer-item-fields">
+                <div class="producer-field producer-name-field">
+                    <input type="text" class="producer-name" placeholder="合作P主名" data-field="producerName" aria-label="合作P主名">
+                </div>
+                <div class="producer-field producer-entry-field" style="display: none;">
+                    <input type="text" class="producer-entry-name" placeholder="条目名" data-field="producerEntryName" aria-label="合作P主条目名">
+                </div>
+            </div>
+            <button type="button" class="btn-remove" onclick="removeProducerItem(${itemId})">×</button>
+        </div>
+        <div class="producer-options">
+            <label class="checkbox-label">
+                <input type="checkbox" data-field="producerLj" checked>
+                <span>日文文本</span>
+            </label>
+            <label class="checkbox-label">
+                <input type="checkbox" data-field="producerDead">
+                <span class="death-mark">示亡</span>
+            </label>
+            <label class="checkbox-label">
+                <input type="checkbox" data-field="producerEntryNameDifferent">
+                <span>条目名不同</span>
+            </label>
+        </div>
     `;
     list.appendChild(item);
     item.querySelector('[data-field="producerName"]').value = producer.name || '';
     item.querySelector('[data-field="producerEntryName"]').value = producer.entryName || '';
     item.querySelector('[data-field="producerLj"]').checked = producer.lj !== undefined ? !!producer.lj : true;
-    item.querySelector('[data-field="producerRawMarkup"]').value = producer.rawMarkup || '';
+    item.querySelector('[data-field="producerDead"]').checked = !!producer.dead;
+    const entryDifferentCheckbox = item.querySelector('[data-field="producerEntryNameDifferent"]');
+    const entryDifferent = producer.entryNameDifferent !== undefined ? !!producer.entryNameDifferent : !!producer.entryName;
+    entryDifferentCheckbox.checked = entryDifferent;
+    entryDifferentCheckbox.addEventListener('change', function () {
+        toggleProducerItemEntryField(item);
+    });
+    toggleProducerItemEntryField(item);
+    item.addEventListener('dragstart', handleDragStart);
+    item.addEventListener('dragend', handleDragEnd);
+    item.addEventListener('dragover', handleProducerDragOver);
+    item.addEventListener('drop', handleProducerDrop);
+}
+
+function handleProducerDragOver(e) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+}
+
+function handleProducerDrop(e) {
+    e.preventDefault();
+    const draggingItem = draggingElement;
+    const list = document.getElementById('producerList');
+    if (!list || !draggingItem || this === draggingItem || draggingItem.parentNode !== list) return;
+    const items = [...list.querySelectorAll('.producer-item')];
+    const draggingIndex = items.indexOf(draggingItem);
+    const targetIndex = items.indexOf(this);
+    if (draggingIndex < 0 || targetIndex < 0) return;
+    if (draggingIndex < targetIndex) {
+        list.insertBefore(draggingItem, this.nextSibling);
+    } else {
+        list.insertBefore(draggingItem, this);
+    }
 }
 
 function removeProducerItem(itemId) {
@@ -358,10 +441,11 @@ function getProducerData() {
     const producers = [];
     items.forEach(item => {
         const name = item.querySelector('[data-field="producerName"]')?.value.trim() || '';
-        const entryName = item.querySelector('[data-field="producerEntryName"]')?.value.trim() || '';
+        const entryNameDifferent = item.querySelector('[data-field="producerEntryNameDifferent"]')?.checked || false;
+        const entryName = entryNameDifferent ? (item.querySelector('[data-field="producerEntryName"]')?.value.trim() || '') : '';
         const lj = item.querySelector('[data-field="producerLj"]')?.checked || false;
-        const rawMarkup = item.querySelector('[data-field="producerRawMarkup"]')?.value.trim() || '';
-        producers.push({ name, entryName, lj, rawMarkup });
+        const dead = item.querySelector('[data-field="producerDead"]')?.checked || false;
+        producers.push({ name, entryName, lj, dead, entryNameDifferent });
     });
     return producers;
 }
@@ -706,7 +790,8 @@ function hasRawReferenceMarkup() {
         const el = document.getElementById(id);
         if (el && el.value) values.push(el.value);
     };
-    ['extraIntro', 'customIntroText', 'lyricsOriginal', 'lyricsTranslated', 'lyricsPhotrans', 'postTextOriginal', 'postTextTranslated', 'postTextCreditCustom', 'producerRawMarkup', 'customImageInfo', 'customSongNameMarkup', 'tabsExtraParams'].forEach(pushFormValue);
+    ['extraIntro', 'customIntroText', 'lyricsOriginal', 'lyricsTranslated', 'lyricsPhotrans', 'postTextOriginal', 'postTextTranslated', 'postTextCreditCustom', 'producerName', 'customImageInfo', 'customSongNameMarkup', 'tabsExtraParams'].forEach(pushFormValue);
+    getProducerData().forEach(producer => values.push(producer.name || ''));
     getExtraSectionsData().forEach(section => values.push(section.content || ''));
     getTopTemplatesData().forEach(template => values.push(template.params || ''));
     ['intro', 'lyrics', 'songbox'].forEach(type => {
@@ -1550,7 +1635,56 @@ function isTransientControl(element) {
     return !!element.closest('.modal-overlay');
 }
 
+function syncOpenLyricsEditorsToMain() {
+    const originalModal = document.getElementById('lyricsOriginalEditorModal');
+    const originalEditor = document.getElementById('originalEditorTextarea');
+    if (originalModal && originalModal.style.display !== 'none' && originalEditor) {
+        const mainOriginal = document.getElementById('lyricsOriginal');
+        if (mainOriginal && mainOriginal.value !== originalEditor.value) {
+            syncingOriginalEditorToMain = true;
+            try {
+                mainOriginal.value = originalEditor.value;
+                mainOriginal.dispatchEvent(new Event('input', { bubbles: true }));
+            } finally {
+                syncingOriginalEditorToMain = false;
+            }
+        }
+        const furiganaModal = document.getElementById('fullscreenOriginalFurigana');
+        const furiganaMain = document.getElementById('useFurigana');
+        if (furiganaModal && furiganaMain && furiganaMain.checked !== furiganaModal.checked) {
+            furiganaMain.checked = furiganaModal.checked;
+            furiganaMain.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const assistModal = document.getElementById('fullscreenOriginalPhotransAssist');
+        const assistMain = document.getElementById('photransAssistEnabled');
+        if (assistModal && assistMain && assistMain.checked !== assistModal.checked) {
+            assistMain.checked = assistModal.checked;
+            assistMain.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+    const translatedModal = document.getElementById('lyricsTranslatedEditorModal');
+    const translatedEditor = document.getElementById('translatedEditorTextarea');
+    if (translatedModal && translatedModal.style.display !== 'none' && translatedEditor) {
+        syncTranslatedEditorToMain();
+    }
+    const photransModal = document.getElementById('lyricsPhotransEditorModal');
+    const photransEditor = document.getElementById('photransEditorTextarea');
+    if (photransModal && photransModal.style.display !== 'none' && photransEditor) {
+        const mainPhotrans = document.getElementById('lyricsPhotrans');
+        if (mainPhotrans && mainPhotrans.value !== photransEditor.value) {
+            syncingPhotransEditorToMain = true;
+            try {
+                mainPhotrans.value = photransEditor.value;
+                mainPhotrans.dispatchEvent(new Event('input', { bubbles: true }));
+            } finally {
+                syncingPhotransEditorToMain = false;
+            }
+        }
+    }
+}
+
 function saveFormData() {
+    syncOpenLyricsEditorsToMain();
     const formData = {
         version: VOCASCRIBE_VERSION,
         timestamp: Date.now(),
@@ -1569,6 +1703,7 @@ function saveFormData() {
         topTemplates: getTopTemplatesData(),
         tabsVersions: getTabsVersionsData(),
         additionalCategories: getAdditionalCategoriesData(),
+        lyricsMultiVersions: getLyricsMultiVersionsData(),
         introAdvancedParams: getAdvancedParamsData('intro'),
         lyricsAdvancedParams: getAdvancedParamsData('lyrics'),
         songboxAdvancedParams: getAdvancedParamsData('songbox')
@@ -1691,6 +1826,26 @@ function restoreFormData() {
         if (Array.isArray(formData.producerList)) {
             initProducerList();
             formData.producerList.forEach(producer => addProducerItem(producer));
+        }
+        if (formData.checkboxes && formData.checkboxes.producerEntryNameDifferent === undefined && formData.inputs && (formData.inputs.producerEntryName || '').trim()) {
+            const legacyEntryDifferent = document.getElementById('producerEntryNameDifferent');
+            if (legacyEntryDifferent) legacyEntryDifferent.checked = true;
+        }
+        if (formData.checkboxes && formData.checkboxes.titleReplacement === undefined && formData.selects && (formData.selects.titleReplacement === 'original' || formData.selects.titleReplacement === 'english')) {
+            const legacyTitleReplacement = document.getElementById('titleReplacement');
+            if (legacyTitleReplacement) legacyTitleReplacement.checked = true;
+        }
+        if (!formData.inputs || formData.inputs.producerNationalityPrevious === undefined) {
+            const legacyNationalityPrevious = document.getElementById('producerNationalityPrevious');
+            if (legacyNationalityPrevious) legacyNationalityPrevious.value = '日本';
+        }
+        if (!formData.inputs || formData.inputs.songLanguagePrevious === undefined) {
+            const legacySongLanguagePrevious = document.getElementById('songLanguagePrevious');
+            if (legacySongLanguagePrevious) legacySongLanguagePrevious.value = '日语';
+        }
+        if (!formData.inputs || formData.inputs.songTypePrevious === undefined) {
+            const legacySongTypePrevious = document.getElementById('songTypePrevious');
+            if (legacySongTypePrevious) legacySongTypePrevious.value = '原创';
         }
 
         if (Array.isArray(formData.staffList)) {
@@ -1840,6 +1995,10 @@ function restoreFormData() {
 
         restoreAdvancedParams(formData);
 
+        lyricsMultiModeActive = false;
+        lyricsMultiModeInitialized = false;
+        restoreLyricsMultiVersions(Array.isArray(formData.lyricsMultiVersions) ? formData.lyricsMultiVersions : []);
+
         syncFormUI();
         scheduleFormLayout();
 
@@ -1891,7 +2050,8 @@ let formSectionElements = [];
 let formLayoutFrame = null;
 let formLayoutInitialized = false;
 let formLayoutResizeObserver = null;
-let formLayoutFocusOutBound = false;
+let formColumnAssignments = new Map();
+let currentFormColumnCount = 0;
 
 function getFormColumnCount(containerWidth) {
     if (window.innerWidth < 1200) return 1;
@@ -1900,19 +2060,6 @@ function getFormColumnCount(containerWidth) {
     if (containerWidth >= minColumnWidth * 3 + gap * 2) return 3;
     if (containerWidth >= minColumnWidth * 2 + gap) return 2;
     return 1;
-}
-
-function isFormTextEditingFocused() {
-    const active = document.activeElement;
-    if (!active) return false;
-    if (active.isContentEditable) return true;
-    const tag = active.tagName;
-    if (tag === 'TEXTAREA') return true;
-    if (tag === 'INPUT') {
-        const type = (active.type || 'text').toLowerCase();
-        return ['text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'time', 'datetime-local', 'month', 'week'].includes(type);
-    }
-    return false;
 }
 
 function getGreedyColumnAssignments(heights, columnCount, gap) {
@@ -1929,61 +2076,7 @@ function getGreedyColumnAssignments(heights, columnCount, gap) {
     return assignments;
 }
 
-function layoutFormColumns(force = false) {
-    formLayoutFrame = null;
-    if (!formColumnsContainer || formSectionElements.length === 0) return;
-    if (!force && isFormTextEditingFocused()) return;
-    const containerWidth = formColumnsContainer.clientWidth;
-    if (!containerWidth) return;
-    const columnCount = getFormColumnCount(containerWidth);
-    const scrollX = window.scrollX || window.pageXOffset || 0;
-    const scrollY = window.scrollY || window.pageYOffset || 0;
-    const restoreScrollPosition = () => {
-        if (Math.abs((window.scrollX || 0) - scrollX) > 1 || Math.abs((window.scrollY || 0) - scrollY) > 1) {
-            window.scrollTo(scrollX, scrollY);
-        }
-    };
-    // 始终同步 CSS Grid 列数，避免已有列节点数量相同但 grid 仍为默认单列
-    formColumnsContainer.style.gridTemplateColumns = columnCount === 1
-        ? 'minmax(0, 1fr)'
-        : `repeat(${columnCount}, minmax(0, 1fr))`;
-
-    const existingColumns = [...formColumnsContainer.querySelectorAll(':scope > .form-column')];
-    const generatedColumnsReady = existingColumns.length === columnCount &&
-        existingColumns.every((column, index) => column.dataset.columnIndex === String(index));
-    const allSectionsInColumns = generatedColumnsReady &&
-        formSectionElements.every(section => existingColumns.includes(section.parentElement));
-
-    // 单列布局形成后不再重建 DOM，避免移动聚焦中的输入框导致移动端键盘收起
-    if (columnCount === 1 && allSectionsInColumns) {
-        return;
-    }
-
-    const structuralRebuildNeeded = !allSectionsInColumns ||
-        existingColumns.some(column => [...column.children].some(child => !child.classList.contains('form-section')));
-
-    if (!structuralRebuildNeeded) {
-        // 列数未变化时仅按实际高度重新计算归属；若布局一致则完全不动 DOM
-        const heights = formSectionElements.map(section => section.getBoundingClientRect().height);
-        const assignments = getGreedyColumnAssignments(heights, columnCount, 20);
-        const expectedOrder = existingColumns.map(() => []);
-        formSectionElements.forEach((section, index) => expectedOrder[assignments[index]].push(section));
-        const orderUnchanged = existingColumns.every((column, index) => {
-            const currentSections = [...column.children].filter(child => child.classList.contains('form-section'));
-            return currentSections.length === expectedOrder[index].length &&
-                currentSections.every((section, i) => section === expectedOrder[index][i]);
-        });
-        if (orderUnchanged) return;
-        existingColumns.forEach((column, index) => {
-            expectedOrder[index].forEach(section => column.appendChild(section));
-        });
-        restoreScrollPosition();
-        return;
-    }
-
-    const formActions = formColumnsContainer.querySelector(':scope > .form-actions');
-    if (formActions) formActions.remove();
-
+function createFormColumnNodes(columnCount) {
     const columns = [];
     for (let i = 0; i < columnCount; i++) {
         const column = document.createElement('div');
@@ -1991,26 +2084,107 @@ function layoutFormColumns(force = false) {
         column.dataset.columnIndex = String(i);
         columns.push(column);
     }
-    formColumnsContainer.replaceChildren(...columns);
+    return columns;
+}
 
+function setFormGridColumnCount(columnCount) {
+    if (!formColumnsContainer) return;
+    formColumnsContainer.style.gridTemplateColumns = columnCount === 1
+        ? 'minmax(0, 1fr)'
+        : `repeat(${columnCount}, minmax(0, 1fr))`;
+}
+
+function applyCachedFormColumnLayout(columnCount, assignments) {
+    const scrollX = window.scrollX || window.pageXOffset || 0;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const formActions = formColumnsContainer.querySelector(':scope > .form-actions');
+    if (formActions) formActions.remove();
+    const columns = createFormColumnNodes(columnCount);
+    formColumnsContainer.replaceChildren(...columns);
+    setFormGridColumnCount(columnCount);
+    formSectionElements.forEach((section, index) => {
+        let targetColumn = assignments && Number.isInteger(assignments[index]) ? assignments[index] : 0;
+        if (targetColumn < 0 || targetColumn >= columnCount) targetColumn = 0;
+        columns[targetColumn].appendChild(section);
+    });
+    if (formActions) formColumnsContainer.appendChild(formActions);
+    currentFormColumnCount = columnCount;
+    if (Math.abs((window.scrollX || 0) - scrollX) > 1 || Math.abs((window.scrollY || 0) - scrollY) > 1) {
+        window.scrollTo(scrollX, scrollY);
+    }
+}
+
+function computeAndApplyFormColumnLayout(columnCount) {
+    const scrollX = window.scrollX || window.pageXOffset || 0;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const formActions = formColumnsContainer.querySelector(':scope > .form-actions');
+    if (formActions) formActions.remove();
+    const columns = createFormColumnNodes(columnCount);
+    formColumnsContainer.replaceChildren(...columns);
+    setFormGridColumnCount(columnCount);
+    let assignments;
     if (columnCount === 1) {
+        assignments = formSectionElements.map(() => 0);
         columns[0].append(...formSectionElements);
     } else {
-        // 先在目标列宽下测量每张卡片高度，再按当前最短列依次分配，实现动态平衡
+        // 在目标列宽下测量每张卡片高度，按当前最短列依次分配
         formSectionElements.forEach(section => columns[0].appendChild(section));
         const heights = formSectionElements.map(section => section.getBoundingClientRect().height);
-        const assignments = getGreedyColumnAssignments(heights, columnCount, 20);
+        assignments = getGreedyColumnAssignments(heights, columnCount, 20);
         formSectionElements.forEach((section, index) => {
             columns[assignments[index]].appendChild(section);
         });
     }
-
     if (formActions) formColumnsContainer.appendChild(formActions);
-    restoreScrollPosition();
+    formColumnAssignments.set(columnCount, assignments.slice());
+    currentFormColumnCount = columnCount;
+    if (Math.abs((window.scrollX || 0) - scrollX) > 1 || Math.abs((window.scrollY || 0) - scrollY) > 1) {
+        window.scrollTo(scrollX, scrollY);
+    }
+}
+
+function tryAdoptExistingSingleColumnLayout() {
+    if (currentFormColumnCount !== 0) return false;
+    const existingColumns = [...formColumnsContainer.querySelectorAll(':scope > .form-column')];
+    if (existingColumns.length !== 1) return false;
+    const singleColumn = existingColumns[0];
+    if (!formSectionElements.every(section => section.parentElement === singleColumn)) return false;
+    if ([...singleColumn.children].some(child => !child.classList.contains('form-section'))) return false;
+    setFormGridColumnCount(1);
+    if (!formColumnAssignments.has(1)) {
+        formColumnAssignments.set(1, formSectionElements.map(() => 0));
+    }
+    currentFormColumnCount = 1;
+    return true;
+}
+
+function layoutFormColumns(force = false) {
+    formLayoutFrame = null;
+    if (!formColumnsContainer || formSectionElements.length === 0) return;
+    const containerWidth = formColumnsContainer.clientWidth;
+    if (!containerWidth) return;
+    const columnCount = getFormColumnCount(containerWidth);
+    if (currentFormColumnCount === 0 && columnCount === 1 && tryAdoptExistingSingleColumnLayout()) {
+        return;
+    }
+    if (!force && columnCount === currentFormColumnCount) return;
+    const cachedAssignments = formColumnAssignments.get(columnCount);
+    if (cachedAssignments && cachedAssignments.length === formSectionElements.length) {
+        applyCachedFormColumnLayout(columnCount, cachedAssignments);
+    } else {
+        computeAndApplyFormColumnLayout(columnCount);
+    }
+}
+
+function rebalanceFormColumns() {
+    if (!formColumnsContainer || formSectionElements.length === 0) return;
+    const containerWidth = formColumnsContainer.clientWidth;
+    if (!containerWidth) return;
+    const columnCount = getFormColumnCount(containerWidth);
+    computeAndApplyFormColumnLayout(columnCount);
 }
 
 function scheduleFormLayout() {
-    if (isFormTextEditingFocused()) return;
     if (formLayoutFrame !== null) return;
     formLayoutFrame = requestAnimationFrame(() => layoutFormColumns());
 }
@@ -2029,18 +2203,15 @@ function initFormColumnLayout() {
     window.addEventListener('load', scheduleFormLayout);
     setTimeout(scheduleFormLayout, 120);
     setTimeout(scheduleFormLayout, 500);
-    if (!formLayoutFocusOutBound) {
-        document.addEventListener('focusout', function () {
-            scheduleFormLayout();
-        });
-        formLayoutFocusOutBound = true;
-    }
     if (typeof ResizeObserver !== 'undefined') {
+        let lastObservedWidth = container.clientWidth || 0;
         formLayoutResizeObserver = new ResizeObserver(function () {
+            const width = formColumnsContainer ? formColumnsContainer.clientWidth : 0;
+            if (Math.abs(width - lastObservedWidth) < 0.5) return;
+            lastObservedWidth = width;
             scheduleFormLayout();
         });
         formLayoutResizeObserver.observe(container);
-        formSectionElements.forEach(section => formLayoutResizeObserver.observe(section));
     }
 }
 
@@ -2060,6 +2231,13 @@ function toggleOutputPanel(forceCollapsed) {
     if (label) label.textContent = collapsed ? '展开' : '收起';
     scheduleFormLayout();
     setTimeout(scheduleFormLayout, 320);
+}
+
+function openImageUpload() {
+    const imageName = getFormValue('imageName');
+    const baseUrl = 'https://voca.wiki/index.php?title=Special:Upload';
+    const url = imageName ? `${baseUrl}&wpDestFile=${encodeURIComponent(imageName)}` : baseUrl;
+    window.open(url, '_blank');
 }
 
 function jumpToSongPage() {
@@ -2106,6 +2284,8 @@ document.addEventListener('DOMContentLoaded', function() {
     initTabsVersionList();
     initStaffList();
     initDatePickers();
+    initPhotransSelectionBubble();
+    initLyricsEditors();
     updateLyricsLineCount();
     initMvList();
     initVocalistList();
@@ -2218,6 +2398,26 @@ function toggleAlbumSongMode() {
         document.getElementById('music163NotFound').checked = false;
     }
     togglePlatformInputs();
+    updateOtherSubmissionsPlacement();
+}
+
+function updateOtherSubmissionsPlacement() {
+    const isAlbumSong = document.getElementById('isAlbumSong').checked;
+    const mvGroup = document.getElementById('mvGroup');
+    const list = document.getElementById('otherSubmissionsList');
+    const addGroup = document.getElementById('addOtherSubmissionGroup');
+    if (!mvGroup || !list || !addGroup) return;
+    const parent = mvGroup.parentNode;
+    if (!parent) return;
+    if (isAlbumSong) {
+        // 专辑曲：保持 MV → 其它稿件列表 → 添加按钮 的下置顺序
+        parent.insertBefore(list, mvGroup.nextSibling);
+        parent.insertBefore(addGroup, list.nextSibling);
+    } else {
+        // 非专辑曲：其它稿件列表与添加按钮移至歌曲 MV 上方
+        parent.insertBefore(list, mvGroup);
+        parent.insertBefore(addGroup, mvGroup);
+    }
 }
 
 function toggleAlbumSongBilibiliMode() {
@@ -2332,14 +2532,7 @@ function syncBilibiliIdToMv() {
 }
 
 function toggleSongLanguageOther() {
-    const songLanguage = document.getElementById('songLanguage').value;
-    const otherGroup = document.getElementById('songLanguageOtherGroup');
-    
-    if (otherGroup) {
-        otherGroup.style.display = songLanguage === '其它' ? 'block' : 'none';
-    }
-    
-    toggleChineseSongHint();
+    updateSegmentedSelectUI(SEGMENTED_SELECT_CONFIGS.songLanguage);
 }
 
 function toggleEnglishNameField() {
@@ -2348,55 +2541,382 @@ function toggleEnglishNameField() {
     const value = document.getElementById('songNameOriginal')?.value || '';
     const hasNonEnglishHalfWidth = /[^\x00-\x7F]/.test(value);
     group.style.display = hasNonEnglishHalfWidth ? 'block' : 'none';
-    updateTitleReplacementUI();
 }
 
-function updateTitleReplacementUI() {
-    const english = getFormValue('songNameEnglish');
-    const select = document.getElementById('titleReplacement');
-    const option = document.getElementById('titleReplacementEnglishOption');
-    if (option) {
-        option.hidden = !english;
-        option.disabled = !english;
-        option.textContent = english ? `替换为英文名（${english}）` : '替换为英文名';
-    }
-    if (select && select.value === 'english' && !english) {
-        select.value = 'none';
-    }
-    const help = document.getElementById('titleReplacementHelp');
-    if (help) {
-        const mode = select ? select.value : 'none';
-        if (mode === 'original') help.textContent = '将在页面开头添加原名标题替换。';
-        else if (mode === 'english' && english) help.textContent = '将在页面开头添加英文名标题替换。';
-        else help.textContent = '是否在页面开头添加标题替换。';
-    }
+function updateCustomIntroStatus() {
+    const status = document.getElementById('customIntroStatus');
+    if (!status) return;
+    const enabled = getCheckboxValue('customIntroEnabled');
+    const custom = getFormValue('customIntroText');
+    status.textContent = (enabled && custom) ? '当前：使用自定义简介首段' : '当前：自动生成';
 }
 
-function toggleCustomIntro(forcePrefill, allowPrefill = true) {
+function openCustomIntroModal() {
+    const modal = document.getElementById('customIntroModal');
+    if (!modal) return;
+    const auto = getMechanicalIntroFirstParagraph();
+    const preview = document.getElementById('customIntroAutoPreview');
+    if (preview) preview.textContent = auto;
+    const input = document.getElementById('customIntroModalInput');
+    const enabled = getCheckboxValue('customIntroEnabled');
+    const custom = getFormValue('customIntroText');
+    if (input) input.value = (enabled && custom) ? custom : auto;
+    modal.style.display = 'flex';
+}
+
+function closeCustomIntroModal() {
+    const modal = document.getElementById('customIntroModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function fillCustomIntroModalAuto() {
+    const auto = getMechanicalIntroFirstParagraph();
+    const preview = document.getElementById('customIntroAutoPreview');
+    if (preview) preview.textContent = auto;
+    const input = document.getElementById('customIntroModalInput');
+    if (input) input.value = auto;
+}
+
+function clearCustomIntroModalOverride() {
     const checkbox = document.getElementById('customIntroEnabled');
-    const group = document.getElementById('customIntroGroup');
-    if (!checkbox || !group) return;
-    group.style.display = checkbox.checked ? 'block' : 'none';
-    if (checkbox.checked) {
-        const textarea = document.getElementById('customIntroText');
-        if (allowPrefill && textarea && (forcePrefill || !textarea.value.trim())) {
-            textarea.value = getMechanicalIntroFirstParagraph();
+    if (checkbox) checkbox.checked = false;
+    const hidden = document.getElementById('customIntroText');
+    if (hidden) hidden.value = '';
+    updateCustomIntroStatus();
+    closeCustomIntroModal();
+    showToast('已恢复自动生成简介首段');
+}
+
+function saveCustomIntroModal() {
+    const input = document.getElementById('customIntroModalInput');
+    const value = input ? input.value.trim() : '';
+    const auto = getMechanicalIntroFirstParagraph().trim();
+    const checkbox = document.getElementById('customIntroEnabled');
+    const hidden = document.getElementById('customIntroText');
+    if (!value || value === auto) {
+        if (checkbox) checkbox.checked = false;
+        if (hidden) hidden.value = '';
+    } else {
+        if (checkbox) checkbox.checked = true;
+        if (hidden) hidden.value = value;
+    }
+    updateCustomIntroStatus();
+    closeCustomIntroModal();
+}
+
+let lyricsMultiVersionId = 0;
+let lyricsMultiModeActive = false;
+let lyricsMultiModeInitialized = false;
+let draggingLyricsMultiItem = null;
+
+function isLyricsMultiTemplateValue(value) {
+    return value === 'LyricsKai/multi' || value === 'LyricsKai/colors/multi';
+}
+
+function syncLyricsTemplateBranchButtons() {
+    const select = document.getElementById('lyricsTemplate');
+    const value = select ? select.value : 'LyricsKai';
+    const colorsActive = value === 'LyricsKai/colors' || value === 'LyricsKai/colors/hover' || value === 'LyricsKai/colors/multi';
+    const hoverActive = value === 'LyricsKai/hover' || value === 'LyricsKai/colors/hover';
+    const romaActive = value === 'LyricsKai/Roma';
+    const multiActive = isLyricsMultiTemplateValue(value);
+    const applyButton = function (id, active) {
+        const button = document.getElementById(id);
+        if (!button) return;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    };
+    applyButton('lyricsColorsBtn', colorsActive);
+    applyButton('lyricsHoverBtn', hoverActive);
+    applyButton('lyricsRomaBtn', romaActive);
+    applyButton('lyricsMultiBtn', multiActive);
+}
+
+function toggleLyricsBranch(branch) {
+    const select = document.getElementById('lyricsTemplate');
+    if (!select) return;
+    const value = select.value || 'LyricsKai';
+    let colorsActive = value === 'LyricsKai/colors' || value === 'LyricsKai/colors/hover' || value === 'LyricsKai/colors/multi';
+    let hoverActive = value === 'LyricsKai/hover' || value === 'LyricsKai/colors/hover';
+    let romaActive = value === 'LyricsKai/Roma';
+    let multiActive = isLyricsMultiTemplateValue(value);
+    if (branch === 'colors') {
+        colorsActive = !colorsActive;
+        if (colorsActive) romaActive = false;
+    } else if (branch === 'hover') {
+        hoverActive = !hoverActive;
+        if (hoverActive) {
+            romaActive = false;
+            multiActive = false;
+        }
+    } else if (branch === 'roma') {
+        if (romaActive) {
+            romaActive = false;
+        } else {
+            romaActive = true;
+            colorsActive = false;
+            hoverActive = false;
+            multiActive = false;
+        }
+    } else if (branch === 'multi') {
+        if (multiActive) {
+            multiActive = false;
+        } else {
+            multiActive = true;
+            hoverActive = false;
+            romaActive = false;
+        }
+    }
+    let nextValue = 'LyricsKai';
+    if (romaActive) {
+        nextValue = 'LyricsKai/Roma';
+    } else if (multiActive) {
+        nextValue = colorsActive ? 'LyricsKai/colors/multi' : 'LyricsKai/multi';
+    } else if (colorsActive && hoverActive) {
+        nextValue = 'LyricsKai/colors/hover';
+    } else if (colorsActive) {
+        nextValue = 'LyricsKai/colors';
+    } else if (hoverActive) {
+        nextValue = 'LyricsKai/hover';
+    }
+    select.value = nextValue;
+    toggleLyricsTemplateOptions();
+}
+
+function getLyricsMultiList() {
+    return document.getElementById('lyricsMultiList');
+}
+
+function getLyricsMultiCards() {
+    const list = getLyricsMultiList();
+    return list ? [...list.querySelectorAll('.lyrics-multi-item')] : [];
+}
+
+function getLyricsMultiVersionsData() {
+    return getLyricsMultiCards().map(card => ({
+        name: (card.querySelector('[data-field="name"]')?.value || '').trim(),
+        lang: (card.querySelector('[data-field="lang"]')?.value || '').trim(),
+        content: card._lyricsContent || ''
+    }));
+}
+
+function getNextLyricsMultiVersionName() {
+    const names = new Set(getLyricsMultiVersionsData().map(version => version.name));
+    let index = 1;
+    while (names.has(`译文${index}`)) index++;
+    return `译文${index}`;
+}
+
+function getSafeLyricsMultiVersionNames(versions) {
+    const used = new Set(['original']);
+    return (versions || []).map((version, index) => {
+        let name = String(version && version.name ? version.name : '').trim().replace(/[\[\]|]/g, '').replace(/\r?\n/g, ' ');
+        if (!name) {
+            let suffixIndex = 1;
+            do {
+                name = `译文${index + suffixIndex}`;
+                suffixIndex++;
+            } while (used.has(name));
+        } else if (used.has(name)) {
+            const baseName = name;
+            let suffix = 2;
+            do {
+                name = `${baseName}_${suffix}`;
+                suffix++;
+            } while (used.has(name));
+        }
+        used.add(name);
+        return name;
+    });
+}
+
+function updateLyricsMultiCardLineCount(card) {
+    if (!card) return;
+    const span = card.querySelector('.lyrics-multi-line-count');
+    if (!span) return;
+    const content = card._lyricsContent || '';
+    const count = content.trim() ? content.trim().split(/\r?\n/).length : 0;
+    span.textContent = `(${count}行)`;
+}
+
+function syncLyricsMultiPrimaryToMain() {
+    const cards = getLyricsMultiCards();
+    const content = cards.length > 0 ? (cards[0]._lyricsContent || '') : '';
+    const main = document.getElementById('lyricsTranslated');
+    if (!main) return;
+    if (main.value !== content) {
+        syncingTranslatedEditorToMain = true;
+        try {
+            main.value = content;
+            main.dispatchEvent(new Event('input', { bubbles: true }));
+        } finally {
+            syncingTranslatedEditorToMain = false;
         }
     }
 }
 
-function resetCustomIntroText() {
-    const textarea = document.getElementById('customIntroText');
-    if (!textarea) return;
-    textarea.value = getMechanicalIntroFirstParagraph();
-    showToast('已还原为当前自动生成的简介首段');
+function updateLyricsMultiModeUI(isMulti) {
+    const translatedGroup = document.getElementById('lyricsTranslatedGroup');
+    const multiGroup = document.getElementById('lyricsMultiGroup');
+    if (translatedGroup) translatedGroup.style.display = isMulti ? 'none' : 'block';
+    if (multiGroup) multiGroup.style.display = isMulti ? 'block' : 'none';
+}
+
+function handleLyricsMultiDragStart(e) {
+    draggingLyricsMultiItem = this;
+    this.classList.add('dragging');
+    if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', this.dataset.itemId || '');
+    }
+}
+
+function handleLyricsMultiDragEnd() {
+    draggingLyricsMultiItem = null;
+    this.classList.remove('dragging');
+}
+
+function handleLyricsMultiDragOver(e) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+}
+
+function onLyricsMultiOrderChanged() {
+    const select = document.getElementById('lyricsTemplate');
+    if (isLyricsMultiTemplateValue(select ? select.value : '')) {
+        syncLyricsMultiPrimaryToMain();
+    }
+    updateLyricsLineCount();
+}
+
+function handleLyricsMultiDrop(e) {
+    e.preventDefault();
+    const draggingItem = draggingLyricsMultiItem;
+    const list = e.currentTarget.parentNode;
+    if (!draggingItem || e.currentTarget === draggingItem || draggingItem.parentNode !== list) return;
+    const items = [...list.querySelectorAll('.lyrics-multi-item')];
+    const draggingIndex = items.indexOf(draggingItem);
+    const targetIndex = items.indexOf(e.currentTarget);
+    if (draggingIndex < targetIndex) {
+        list.insertBefore(draggingItem, e.currentTarget.nextSibling);
+    } else {
+        list.insertBefore(draggingItem, e.currentTarget);
+    }
+    onLyricsMultiOrderChanged();
+}
+
+function addLyricsMultiVersion(data = {}) {
+    const list = getLyricsMultiList();
+    if (!list) return null;
+    const itemId = lyricsMultiVersionId++;
+    const hasName = data && data.name !== undefined && data.name !== null;
+    const versionName = hasName ? String(data.name) : getNextLyricsMultiVersionName();
+    const versionLang = data && data.lang !== undefined && data.lang !== null ? String(data.lang) : '';
+    const versionContent = data && data.content !== undefined && data.content !== null ? String(data.content) : '';
+    const item = document.createElement('div');
+    item.className = 'lyrics-multi-item';
+    item.draggable = true;
+    item.dataset.itemId = String(itemId);
+    item.innerHTML = `
+        <span class="drag-handle">☰</span>
+        <input type="text" class="lyrics-multi-name" data-field="name" placeholder="译文名称" aria-label="译文名称">
+        <input type="text" class="lyrics-multi-lang" data-field="lang" placeholder="语言" aria-label="语言标签" title="可选语言标签，如 zh、en、ja">
+        <span class="lyrics-multi-line-count line-count"></span>
+        <div class="lyrics-multi-actions">
+            <button type="button" class="btn btn-small btn-outline lyrics-multi-edit-btn" onclick="openLyricsMultiVersionEditor(${itemId})">编辑</button>
+            <button type="button" class="btn-remove lyrics-multi-remove-btn" title="删除" aria-label="删除" onclick="removeLyricsMultiVersion(${itemId})">×</button>
+        </div>
+    `;
+    item._lyricsContent = versionContent;
+    item.querySelector('[data-field="name"]').value = versionName;
+    item.querySelector('[data-field="lang"]').value = versionLang;
+    item.querySelector('[data-field="name"]').addEventListener('input', updateLyricsLineCount);
+    item.addEventListener('dragstart', handleLyricsMultiDragStart);
+    item.addEventListener('dragend', handleLyricsMultiDragEnd);
+    item.addEventListener('dragover', handleLyricsMultiDragOver);
+    item.addEventListener('drop', handleLyricsMultiDrop);
+    list.appendChild(item);
+    updateLyricsMultiCardLineCount(item);
+    updateLyricsLineCount();
+    return item;
+}
+
+function removeLyricsMultiVersion(itemId) {
+    const list = getLyricsMultiList();
+    if (!list) return;
+    const item = list.querySelector(`.lyrics-multi-item[data-item-id="${itemId}"]`);
+    if (!item) return;
+    item.remove();
+    const select = document.getElementById('lyricsTemplate');
+    if (isLyricsMultiTemplateValue(select ? select.value : '')) {
+        syncLyricsMultiPrimaryToMain();
+    }
+    updateLyricsLineCount();
+}
+
+function openLyricsMultiVersionEditor(itemId) {
+    const list = getLyricsMultiList();
+    if (!list) return;
+    const item = list.querySelector(`.lyrics-multi-item[data-item-id="${itemId}"]`);
+    if (item) openLyricsTranslatedEditor(item);
+}
+
+function restoreLyricsMultiVersions(versions) {
+    const list = getLyricsMultiList();
+    if (!list) return;
+    list.innerHTML = '';
+    (versions || []).forEach(version => {
+        if (typeof version === 'string') {
+            addLyricsMultiVersion({ content: version });
+        } else if (version && typeof version === 'object') {
+            addLyricsMultiVersion({
+                name: version.name !== undefined ? version.name : undefined,
+                lang: version.lang || '',
+                content: version.content || ''
+            });
+        }
+    });
+    updateLyricsLineCount();
+}
+
+function clearLyricsMultiVersions() {
+    const list = getLyricsMultiList();
+    if (list) list.innerHTML = '';
+    updateLyricsLineCount();
 }
 
 function toggleLyricsTemplateOptions() {
     const select = document.getElementById('lyricsTemplate');
+    const value = select ? select.value : 'LyricsKai';
     const group = document.getElementById('lyricsRomaGroup');
-    if (!group) return;
-    group.style.display = select && select.value === 'LyricsKai/Roma' ? 'block' : 'none';
+    if (group) {
+        group.style.display = value === 'LyricsKai/Roma' ? 'block' : 'none';
+    }
+    const isMulti = isLyricsMultiTemplateValue(value);
+    const list = getLyricsMultiList();
+    const main = document.getElementById('lyricsTranslated');
+    if (isMulti) {
+        if (!lyricsMultiModeActive || !lyricsMultiModeInitialized) {
+            const cards = list ? [...list.querySelectorAll('.lyrics-multi-item')] : [];
+            if (!lyricsMultiModeInitialized) {
+                if (cards.length === 0) {
+                    addLyricsMultiVersion({ name: '译文1', content: main ? main.value : '' });
+                }
+            } else if (cards.length === 0) {
+                addLyricsMultiVersion({ name: '译文1', content: main ? main.value : '' });
+            } else if (main) {
+                cards[0]._lyricsContent = main.value;
+                updateLyricsMultiCardLineCount(cards[0]);
+                updateLyricsLineCount();
+            }
+        }
+    } else if (lyricsMultiModeActive && lyricsMultiModeInitialized) {
+        syncLyricsMultiPrimaryToMain();
+    }
+    lyricsMultiModeActive = isMulti;
+    lyricsMultiModeInitialized = true;
+    updateLyricsMultiModeUI(isMulti);
+    syncLyricsTemplateBranchButtons();
     updateLyricsLineCount();
 }
 
@@ -2424,7 +2944,7 @@ function openSongNameModal() {
     const auto = getAutoSongNameDisplay();
     const custom = getFormValue('customSongNameMarkup');
     const preview = document.getElementById('songNameAutoPreview');
-    if (preview) preview.value = auto;
+    if (preview) preview.textContent = auto;
     const input = document.getElementById('songNameModalInput');
     if (input) input.value = custom || auto;
     modal.style.display = 'flex';
@@ -2438,7 +2958,7 @@ function closeSongNameModal() {
 function fillSongNameModalAuto() {
     const auto = getAutoSongNameDisplay();
     const preview = document.getElementById('songNameAutoPreview');
-    if (preview) preview.value = auto;
+    if (preview) preview.textContent = auto;
     const input = document.getElementById('songNameModalInput');
     if (input) input.value = auto;
 }
@@ -2466,20 +2986,18 @@ function getUniqueEngineParts(vocalistData) {
     return [...new Set(allEngines.join('、').split(/[、,，]/).map(e => e.trim()).filter(e => e))];
 }
 
-function buildProducerLinksFromForm(primaryRawMarkup) {
+function buildProducerLinksFromForm() {
     const producerName = getFormValue('producerName');
-    const producerEntryName = getFormValue('producerEntryName');
+    const producerEntryNameDifferent = getCheckboxValue('producerEntryNameDifferent');
+    const producerEntryName = producerEntryNameDifferent ? getFormValue('producerEntryName') : '';
     const producerNameLj = getCheckboxValue('producerNameLj');
+    const producerDead = getCheckboxValue('producerDead');
     const producerItems = [];
     if (producerName) {
-        producerItems.push({ name: producerName, entryName: producerEntryName, lj: producerNameLj, rawMarkup: '' });
+        producerItems.push({ name: producerName, entryName: producerEntryName, lj: producerNameLj, dead: producerDead });
     }
     getProducerData().forEach(producer => producerItems.push(producer));
-    return producerItems.map((producer, index) => {
-        if (index === 0 && primaryRawMarkup) return primaryRawMarkup;
-        if (producer.rawMarkup) return producer.rawMarkup;
-        return formatProducerLink(producer.name, producer.entryName, producer.lj);
-    }).filter(Boolean);
+    return producerItems.map(producer => formatProducerLink(producer.name, producer.entryName, producer.lj, producer.dead)).filter(Boolean);
 }
 
 function buildLeadFirstParagraphFromContext(ctx) {
@@ -2555,7 +3073,7 @@ function getLeadFirstParagraphContextFromForm() {
     const songNameOriginal = getFormValue('songNameOriginal');
     const songNameOriginalLj = getCheckboxValue('songNameOriginalLj');
     const songNameTranslated = getFormValue('songNameTranslated');
-    const producerDisplayLink = buildProducerLinksFromForm(getFormValue('producerRawMarkup')).join('、');
+    const producerDisplayLink = buildProducerLinksFromForm().join('、');
     const vocalistData = getVocalistData();
     const engineParts = getUniqueEngineParts(vocalistData);
     const vocalistNamesIntroDisplay = formatVocalistNamesDisplay(vocalistData);
@@ -2751,12 +3269,7 @@ function toggleCustomColor() {
 }
 
 function toggleSongTypeOther() {
-    const songType = document.getElementById('songType').value;
-    const otherGroup = document.getElementById('songTypeOtherGroup');
-    
-    if (otherGroup) {
-        otherGroup.style.display = songType === '其它' ? 'block' : 'none';
-    }
+    updateSegmentedSelectUI(SEGMENTED_SELECT_CONFIGS.songType);
 }
 
 function toggleTranslatorUser() {
@@ -3764,15 +4277,142 @@ function toggleChineseSongHint() {
     }
 }
 
-function toggleOtherNationality() {
-    const nationality = document.getElementById('producerNationality').value;
-    const otherGroup = document.getElementById('otherNationalityGroup');
-    
-    if (nationality === '其它') {
-        otherGroup.style.display = 'block';
-    } else {
-        otherGroup.style.display = 'none';
+const SEGMENTED_SELECT_CONFIGS = {
+    producerNationality: {
+        selectId: 'producerNationality',
+        previousInputId: 'producerNationalityPrevious',
+        options: [
+            { id: 'nationalityJapanBtn', value: '日本' },
+            { id: 'nationalityChinaBtn', value: '中国' }
+        ],
+        otherButtonId: 'nationalityOtherBtn',
+        otherGroupId: 'otherNationalityGroup',
+        defaultValue: '日本'
+    },
+    songLanguage: {
+        selectId: 'songLanguage',
+        previousInputId: 'songLanguagePrevious',
+        options: [
+            { id: 'songLanguageJapaneseBtn', value: '日语' },
+            { id: 'songLanguageChineseBtn', value: '汉语' },
+            { id: 'songLanguageEnglishBtn', value: '英语' }
+        ],
+        otherButtonId: 'songLanguageOtherBtn',
+        otherGroupId: 'songLanguageOtherGroup',
+        defaultValue: '日语',
+        onUpdate: function () { toggleChineseSongHint(); }
+    },
+    songType: {
+        selectId: 'songType',
+        previousInputId: 'songTypePrevious',
+        options: [
+            { id: 'songTypeOriginalBtn', value: '原创' },
+            { id: 'songTypeCoverBtn', value: '翻唱' }
+        ],
+        otherButtonId: 'songTypeOtherBtn',
+        otherGroupId: 'songTypeOtherGroup',
+        defaultValue: '原创'
     }
+};
+
+function updateSegmentedSelectUI(config) {
+    if (!config) return;
+    const select = document.getElementById(config.selectId);
+    const previousInput = document.getElementById(config.previousInputId);
+    const otherBtn = document.getElementById(config.otherButtonId);
+    const otherGroup = document.getElementById(config.otherGroupId);
+    if (!select || !otherBtn || !otherGroup) return;
+    const optionValues = config.options.map(option => option.value);
+    let value = select.value;
+    if (value !== '其它' && !optionValues.includes(value)) {
+        value = config.defaultValue;
+    }
+    const isOther = value === '其它';
+    if (isOther) {
+        let previous = previousInput ? previousInput.value.trim() : '';
+        if (!optionValues.includes(previous)) {
+            previous = config.defaultValue;
+            if (previousInput) previousInput.value = previous;
+        }
+    }
+    select.value = value;
+    config.options.forEach(option => {
+        const button = document.getElementById(option.id);
+        if (!button) return;
+        button.style.display = isOther ? 'none' : '';
+        const active = !isOther && value === option.value;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+    otherGroup.style.display = isOther ? 'block' : 'none';
+    otherBtn.classList.toggle('active', isOther);
+    otherBtn.setAttribute('aria-pressed', String(isOther));
+    if (config.onUpdate) config.onUpdate();
+}
+
+function selectSegmentedOption(configKey, value) {
+    const config = SEGMENTED_SELECT_CONFIGS[configKey];
+    if (!config) return;
+    const select = document.getElementById(config.selectId);
+    if (!select) return;
+    const optionValues = config.options.map(option => option.value);
+    const normalized = optionValues.includes(value) ? value : config.defaultValue;
+    select.value = normalized;
+    const previousInput = document.getElementById(config.previousInputId);
+    if (previousInput) previousInput.value = normalized;
+    updateSegmentedSelectUI(config);
+}
+
+function toggleSegmentedOtherMode(configKey) {
+    const config = SEGMENTED_SELECT_CONFIGS[configKey];
+    if (!config) return;
+    const select = document.getElementById(config.selectId);
+    if (!select) return;
+    const optionValues = config.options.map(option => option.value);
+    const previousInput = document.getElementById(config.previousInputId);
+    if (select.value === '其它') {
+        let previous = previousInput ? previousInput.value.trim() : '';
+        if (!optionValues.includes(previous)) previous = config.defaultValue;
+        select.value = previous;
+        if (previousInput) previousInput.value = previous;
+    } else {
+        const previous = optionValues.includes(select.value) ? select.value : config.defaultValue;
+        if (previousInput) previousInput.value = previous;
+        select.value = '其它';
+    }
+    updateSegmentedSelectUI(config);
+}
+
+function updateProducerNationalityUI() {
+    updateSegmentedSelectUI(SEGMENTED_SELECT_CONFIGS.producerNationality);
+}
+
+function toggleOtherNationality() {
+    updateProducerNationalityUI();
+}
+
+function selectProducerNationality(value) {
+    selectSegmentedOption('producerNationality', value);
+}
+
+function toggleNationalityOtherMode() {
+    toggleSegmentedOtherMode('producerNationality');
+}
+
+function selectSongLanguage(value) {
+    selectSegmentedOption('songLanguage', value);
+}
+
+function toggleSongLanguageOtherMode() {
+    toggleSegmentedOtherMode('songLanguage');
+}
+
+function selectSongType(value) {
+    selectSegmentedOption('songType', value);
+}
+
+function toggleSongTypeOtherMode() {
+    toggleSegmentedOtherMode('songType');
 }
 
 function toggleVocaloidCollection() {
@@ -3784,8 +4424,7 @@ function toggleVocaloidCollection() {
 
 function syncFormUI() {
     toggleEnglishNameField();
-    updateTitleReplacementUI();
-    toggleCustomIntro(false, false);
+    updateCustomIntroStatus();
     updateSongNameCustomStatus();
     toggleLyricsTemplateOptions();
     toggleCustomColor();
@@ -3802,6 +4441,7 @@ function syncFormUI() {
     toggleAlbumReleaseDate();
     toggleTabsMode();
     toggleRemoveReferencesOption();
+    toggleProducerEntryNameField();
     updateLyricsLineCount();
 }
 
@@ -3813,6 +4453,8 @@ function updateLyricsLineCount() {
     const original = originalEl ? originalEl.value : '';
     const translated = translatedEl ? translatedEl.value : '';
     const photrans = photransEl ? photransEl.value : '';
+    const templateValue = templateEl ? templateEl.value : 'LyricsKai';
+    const isMulti = isLyricsMultiTemplateValue(templateValue);
     const countLines = text => text.trim() ? text.trim().split(/\r?\n/).length : 0;
     const originalLines = countLines(original);
     const translatedLines = countLines(translated);
@@ -3828,22 +4470,42 @@ function updateLyricsLineCount() {
         if (!el) return;
         el.classList.remove('error');
     });
+    const multiCards = isMulti ? getLyricsMultiCards() : [];
+    multiCards.forEach(card => {
+        const countEl = card.querySelector('.lyrics-multi-line-count');
+        updateLyricsMultiCardLineCount(card);
+        if (countEl) countEl.classList.remove('error');
+    });
     if (originalCountEl) originalCountEl.textContent = originalLines > 0 ? `(${originalLines}行)` : '';
-    if (translatedCountEl) translatedCountEl.textContent = translatedLines > 0 ? `(${translatedLines}行)` : '';
+    if (translatedCountEl) {
+        translatedCountEl.textContent = !isMulti && translatedLines > 0 ? `(${translatedLines}行)` : '';
+    }
     if (photransCountEl) photransCountEl.textContent = photransLines > 0 ? `(${photransLines}行)` : '';
 
-    const isRoma = templateEl && templateEl.value === 'LyricsKai/Roma';
+    const isRoma = templateValue === 'LyricsKai/Roma';
     const counts = [];
     if (originalLines > 0) counts.push({ label: '原文', count: originalLines, el: originalCountEl });
-    if (translatedLines > 0) counts.push({ label: '译文', count: translatedLines, el: translatedCountEl });
+    if (isMulti) {
+        multiCards.forEach((card, index) => {
+            const content = card._lyricsContent || '';
+            const lines = countLines(content);
+            if (lines > 0) {
+                const nameInput = card.querySelector('[data-field="name"]');
+                const label = (nameInput && nameInput.value.trim()) || `译文${index + 1}`;
+                counts.push({ label, count: lines, el: card.querySelector('.lyrics-multi-line-count') });
+            }
+        });
+    } else if (translatedLines > 0) {
+        counts.push({ label: '译文', count: translatedLines, el: translatedCountEl });
+    }
     if (isRoma && photransLines > 0) counts.push({ label: '罗马字', count: photransLines, el: photransCountEl });
 
     const mismatch = counts.length > 1 && counts.some(item => item.count !== counts[0].count);
     if (mismatch) {
         counts.forEach(item => { if (item.el) item.el.classList.add('error'); });
-        warningBox.style.display = 'flex';
-        warningText.textContent = `歌词行数不一致：${counts.map(item => `${item.label}${item.count}行`).join('，')}`;
-    } else {
+        if (warningBox) warningBox.style.display = 'flex';
+        if (warningText) warningText.textContent = `歌词行数不一致：${counts.map(item => isMulti ? `${item.label} ${item.count}行` : `${item.label}${item.count}行`).join('，')}`;
+    } else if (warningBox) {
         warningBox.style.display = 'none';
     }
 }
@@ -3851,6 +4513,1666 @@ function updateLyricsLineCount() {
 function getFormValue(id) {
     const element = document.getElementById(id);
     return element ? element.value.trim() : '';
+}
+
+let photransSelectionRange = null;
+let photransBubbleFrame = null;
+let photransMirrorElement = null;
+
+function getPhotransMirrorElement() {
+    if (photransMirrorElement && photransMirrorElement.parentNode) {
+        return photransMirrorElement;
+    }
+    let mirror = document.getElementById('photransSelectionMirror');
+    if (!mirror) {
+        mirror = document.createElement('div');
+        mirror.id = 'photransSelectionMirror';
+        mirror.setAttribute('aria-hidden', 'true');
+        const baseStyle = {
+            position: 'fixed',
+            visibility: 'hidden',
+            pointerEvents: 'none',
+            zIndex: '-1',
+            overflow: 'hidden',
+            boxSizing: 'border-box',
+            borderStyle: 'solid',
+            borderColor: 'transparent',
+            margin: '0'
+        };
+        Object.keys(baseStyle).forEach(key => {
+            mirror.style[key] = baseStyle[key];
+        });
+        document.body.appendChild(mirror);
+    }
+    photransMirrorElement = mirror;
+    return mirror;
+}
+
+function hidePhotransBubble() {
+    const bubble = document.getElementById('photransSelectionBubble');
+    photransSelectionRange = null;
+    if (!bubble) return;
+    bubble.style.display = 'none';
+    bubble.style.visibility = '';
+    bubble.setAttribute('aria-hidden', 'true');
+}
+
+function getTextareaSelectionAnchor(textarea, end) {
+    const rect = textarea.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const computed = getComputedStyle(textarea);
+    const mirror = getPhotransMirrorElement();
+    const borderLeft = parseFloat(computed.borderLeftWidth) || 0;
+    const borderRight = parseFloat(computed.borderRightWidth) || 0;
+    const borderTop = parseFloat(computed.borderTopWidth) || 0;
+    const borderBottom = parseFloat(computed.borderBottomWidth) || 0;
+    const mirrorWidth = textarea.clientWidth + borderLeft + borderRight;
+    const mirrorHeight = textarea.clientHeight + borderTop + borderBottom;
+
+    mirror.style.left = `${rect.left}px`;
+    mirror.style.top = `${rect.top}px`;
+    mirror.style.width = `${mirrorWidth}px`;
+    mirror.style.height = `${mirrorHeight}px`;
+    mirror.style.paddingTop = computed.paddingTop;
+    mirror.style.paddingRight = computed.paddingRight;
+    mirror.style.paddingBottom = computed.paddingBottom;
+    mirror.style.paddingLeft = computed.paddingLeft;
+    mirror.style.borderTopWidth = computed.borderTopWidth;
+    mirror.style.borderRightWidth = computed.borderRightWidth;
+    mirror.style.borderBottomWidth = computed.borderBottomWidth;
+    mirror.style.borderLeftWidth = computed.borderLeftWidth;
+    mirror.style.fontFamily = computed.fontFamily;
+    mirror.style.fontSize = computed.fontSize;
+    mirror.style.fontWeight = computed.fontWeight;
+    mirror.style.fontStyle = computed.fontStyle;
+    mirror.style.fontVariant = computed.fontVariant;
+    mirror.style.letterSpacing = computed.letterSpacing;
+    mirror.style.wordSpacing = computed.wordSpacing;
+    mirror.style.lineHeight = computed.lineHeight;
+    mirror.style.textAlign = computed.textAlign;
+    mirror.style.textIndent = computed.textIndent;
+    mirror.style.textTransform = computed.textTransform;
+    mirror.style.tabSize = computed.tabSize;
+    mirror.style.direction = computed.direction;
+    mirror.style.whiteSpace = computed.whiteSpace && computed.whiteSpace !== 'normal' ? computed.whiteSpace : 'pre-wrap';
+    mirror.style.overflowWrap = computed.overflowWrap || 'break-word';
+    mirror.style.wordBreak = computed.wordBreak;
+
+    mirror.textContent = '';
+    const beforeNode = document.createTextNode(textarea.value.slice(0, end));
+    const marker = document.createElement('span');
+    marker.textContent = '\u200b';
+    const afterNode = document.createTextNode(textarea.value.slice(end));
+    mirror.appendChild(beforeNode);
+    mirror.appendChild(marker);
+    mirror.appendChild(afterNode);
+    mirror.scrollTop = textarea.scrollTop;
+    mirror.scrollLeft = textarea.scrollLeft;
+
+    const markerRect = marker.getBoundingClientRect();
+    if (!markerRect.width && !markerRect.height) return null;
+    const contentLeft = rect.left + borderLeft;
+    const contentRight = rect.right - borderRight;
+    const contentTop = rect.top + borderTop;
+    const contentBottom = rect.bottom - borderBottom;
+    if (
+        markerRect.left < contentLeft - 1 ||
+        markerRect.left > contentRight + 1 ||
+        markerRect.bottom < contentTop - 1 ||
+        markerRect.top > contentBottom + 1
+    ) {
+        return null;
+    }
+    return {
+        left: markerRect.left,
+        top: markerRect.top,
+        bottom: markerRect.bottom
+    };
+}
+
+function getPhotransTargetTextarea() {
+    const originalModal = document.getElementById('lyricsOriginalEditorModal');
+    if (originalModal && originalModal.style.display !== 'none') {
+        const modalTextarea = document.getElementById('originalEditorTextarea');
+        if (modalTextarea) return modalTextarea;
+    }
+    return document.getElementById('lyricsOriginal');
+}
+
+function updatePhotransBubble() {
+    const textarea = getPhotransTargetTextarea();
+    const bubble = document.getElementById('photransSelectionBubble');
+    const assistCheckbox = document.getElementById('photransAssistEnabled');
+    if (!textarea || !bubble) return;
+    if (!assistCheckbox || !assistCheckbox.checked) {
+        hidePhotransBubble();
+        return;
+    }
+    if (document.activeElement !== textarea) {
+        hidePhotransBubble();
+        return;
+    }
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start === null || end === null || start === end) {
+        hidePhotransBubble();
+        return;
+    }
+    const rect = textarea.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0 || rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
+        hidePhotransBubble();
+        return;
+    }
+    const anchor = getTextareaSelectionAnchor(textarea, end);
+    if (!anchor) {
+        hidePhotransBubble();
+        return;
+    }
+    photransSelectionRange = { start, end };
+
+    const gap = 6;
+    const viewportMargin = 8;
+    bubble.style.display = 'inline-flex';
+    bubble.style.visibility = 'hidden';
+    bubble.style.left = '0px';
+    bubble.style.top = '0px';
+    const bubbleWidth = bubble.offsetWidth;
+    const bubbleHeight = bubble.offsetHeight;
+    let left = anchor.left;
+    let top = anchor.bottom + gap;
+    if (top + bubbleHeight > window.innerHeight - viewportMargin) {
+        top = anchor.top - bubbleHeight - gap;
+    }
+    left = Math.min(Math.max(viewportMargin, left), Math.max(viewportMargin, window.innerWidth - bubbleWidth - viewportMargin));
+    top = Math.min(Math.max(viewportMargin, top), Math.max(viewportMargin, window.innerHeight - bubbleHeight - viewportMargin));
+    bubble.style.left = `${left}px`;
+    bubble.style.top = `${top}px`;
+    bubble.style.visibility = 'visible';
+    bubble.setAttribute('aria-hidden', 'false');
+}
+
+function schedulePhotransBubbleUpdate() {
+    if (photransBubbleFrame) return;
+    photransBubbleFrame = window.requestAnimationFrame(function () {
+        photransBubbleFrame = null;
+        updatePhotransBubble();
+    });
+}
+
+function applyPhotransToSelection() {
+    const textarea = getPhotransTargetTextarea();
+    const assistCheckbox = document.getElementById('photransAssistEnabled');
+    if (!textarea) return;
+    if (!assistCheckbox || !assistCheckbox.checked) {
+        hidePhotransBubble();
+        return;
+    }
+    let start = textarea.selectionStart;
+    let end = textarea.selectionEnd;
+    if ((start === null || end === null || start === end) && photransSelectionRange) {
+        start = photransSelectionRange.start;
+        end = photransSelectionRange.end;
+    }
+    if (start === null || end === null || start === end) {
+        hidePhotransBubble();
+        return;
+    }
+    const value = textarea.value;
+    start = Math.max(0, Math.min(start, value.length));
+    end = Math.max(0, Math.min(end, value.length));
+    if (end <= start) {
+        hidePhotransBubble();
+        return;
+    }
+    const selectedText = value.slice(start, end);
+    const prefix = '{{photrans|';
+    const replacement = `${prefix}${selectedText}|}}`;
+    const cursorPosition = start + prefix.length + selectedText.length + 1;
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    let inserted = false;
+    try {
+        inserted = document.execCommand('insertText', false, replacement);
+    } catch (e) {
+        inserted = false;
+    }
+    if (!inserted) {
+        textarea.setRangeText(replacement, start, end, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    textarea.setSelectionRange(cursorPosition, cursorPosition);
+    hidePhotransBubble();
+}
+
+function initPhotransSelectionBubble() {
+    const mainTextarea = document.getElementById('lyricsOriginal');
+    const modalTextarea = document.getElementById('originalEditorTextarea');
+    const bubble = document.getElementById('photransSelectionBubble');
+    const assistCheckbox = document.getElementById('photransAssistEnabled');
+    if (!mainTextarea || !bubble) return;
+    const targetTextareas = [mainTextarea, modalTextarea].filter(Boolean);
+    if (assistCheckbox) {
+        assistCheckbox.addEventListener('change', function () {
+            if (!assistCheckbox.checked) {
+                hidePhotransBubble();
+            } else {
+                schedulePhotransBubbleUpdate();
+            }
+        });
+    }
+    targetTextareas.forEach(textarea => {
+        ['mouseup', 'keyup', 'touchend', 'focus', 'select', 'input', 'scroll'].forEach(eventName => {
+            textarea.addEventListener(eventName, schedulePhotransBubbleUpdate);
+        });
+        textarea.addEventListener('blur', hidePhotransBubble);
+    });
+    document.addEventListener('selectionchange', function () {
+        if (targetTextareas.includes(document.activeElement)) {
+            schedulePhotransBubbleUpdate();
+        } else {
+            hidePhotransBubble();
+        }
+    });
+    window.addEventListener('scroll', schedulePhotransBubbleUpdate, true);
+    window.addEventListener('resize', schedulePhotransBubbleUpdate);
+    document.addEventListener('mousedown', function (event) {
+        if (event.target === bubble || targetTextareas.includes(event.target)) return;
+        hidePhotransBubble();
+    });
+    document.addEventListener('focusin', function (event) {
+        if (!targetTextareas.includes(event.target)) {
+            hidePhotransBubble();
+        }
+    });
+    window.addEventListener('blur', hidePhotransBubble);
+    bubble.addEventListener('mousedown', function (event) {
+        event.preventDefault();
+    });
+    bubble.addEventListener('click', applyPhotransToSelection);
+}
+
+let translatedEditorMode = 'normal';
+let translatedEditorCardElement = null;
+let syncingOriginalEditorToMain = false;
+let syncingTranslatedEditorToMain = false;
+
+function getLyricsEditorLineCount(text) {
+    const value = text === undefined || text === null ? '' : String(text);
+    return Math.max(1, value.split(/\r?\n/).length);
+}
+
+function trimTrailingBlankLines(text) {
+    const value = text === undefined || text === null ? '' : String(text);
+    const lines = value.split(/\r?\n/);
+    while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
+        lines.pop();
+    }
+    return lines.join('\n');
+}
+
+function getOriginalLyricsLineCount() {
+    const originalValue = document.getElementById('lyricsOriginal')?.value || '';
+    return originalValue === '' ? 0 : originalValue.split(/\r?\n/).length;
+}
+
+function getLastNonEmptyTranslationPosition() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return 0;
+    return textarea.value.replace(/\s+$/, '').length;
+}
+
+function ensureTextareaCaretVisible(textarea) {
+    if (!textarea) return;
+    const style = window.getComputedStyle(textarea);
+    const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 14) * 1.6;
+    const paddingTop = parseFloat(style.paddingTop) || 0;
+    const paddingBottom = parseFloat(style.paddingBottom) || 0;
+    const cursor = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : 0;
+    const lineIndex = textarea.value.slice(0, cursor).split('\n').length - 1;
+    const lineTop = paddingTop + lineIndex * lineHeight;
+    const lineBottom = lineTop + lineHeight;
+    const visibleHeight = textarea.clientHeight;
+    if (visibleHeight <= 0) return;
+    const visibleTop = textarea.scrollTop;
+    const visibleBottom = visibleTop + visibleHeight;
+    let targetScrollTop = textarea.scrollTop;
+    if (lineTop < visibleTop + paddingTop) {
+        targetScrollTop = lineTop - paddingTop;
+    } else if (lineBottom > visibleBottom - paddingBottom) {
+        targetScrollTop = lineBottom - visibleHeight + paddingBottom;
+    }
+    const maxScrollTop = Math.max(0, textarea.scrollHeight - textarea.clientHeight);
+    targetScrollTop = Math.max(0, Math.min(targetScrollTop, maxScrollTop));
+    if (Math.abs(targetScrollTop - textarea.scrollTop) > 0.5) {
+        textarea.scrollTop = targetScrollTop;
+    }
+}
+
+function ensureOriginalEditorCaretVisible() {
+    const textarea = document.getElementById('originalEditorTextarea');
+    const gutter = document.getElementById('originalEditorGutter');
+    if (!textarea) return;
+    ensureTextareaCaretVisible(textarea);
+    syncEditorGutterScroll(textarea, gutter);
+}
+
+function ensureTranslatedEditorCaretVisible() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return;
+    ensureTextareaCaretVisible(textarea);
+    const gutter = document.getElementById('translatedEditorGutter');
+    syncEditorGutterScroll(textarea, gutter);
+    if (translatedEditorMode === 'compare') {
+        syncComparePanesScroll();
+    }
+}
+
+function renderEditorGutter(gutter, lineCount) {
+    if (!gutter) return;
+    const safeCount = Math.max(1, lineCount || 1);
+    let numbers = '';
+    for (let i = 1; i <= safeCount; i++) {
+        numbers += (i === 1 ? '' : '\n') + i;
+    }
+    gutter.textContent = numbers;
+}
+
+function syncEditorGutterScroll(textarea, gutter) {
+    if (!textarea || !gutter) return;
+    gutter.scrollTop = textarea.scrollTop;
+}
+
+function isLyricsEditorOpen(modalId) {
+    const modal = document.getElementById(modalId);
+    return !!(modal && modal.style.display !== 'none');
+}
+
+function isAnyLyricsEditorOpen() {
+    return isLyricsEditorOpen('lyricsOriginalEditorModal') || isLyricsEditorOpen('lyricsTranslatedEditorModal') || isLyricsEditorOpen('lyricsPhotransEditorModal');
+}
+
+function toggleLyricsEditorLineNumbers(editorKey, show) {
+    const modalMap = {
+        original: 'lyricsOriginalEditorModal',
+        translated: 'lyricsTranslatedEditorModal',
+        photrans: 'lyricsPhotransEditorModal'
+    };
+    const modalId = modalMap[editorKey];
+    const modal = modalId ? document.getElementById(modalId) : null;
+    if (!modal) return;
+    const content = modal.querySelector('.lyrics-fullscreen-content');
+    if (content) content.classList.toggle('hide-line-numbers', !show);
+    const checkbox = document.getElementById(`${editorKey}EditorLineNumbers`);
+    if (checkbox && checkbox.checked !== !!show) checkbox.checked = !!show;
+    if (show) {
+        if (editorKey === 'original') updateOriginalEditorView();
+        else if (editorKey === 'translated') updateTranslatedEditorView();
+        else if (editorKey === 'photrans') updatePhotransEditorView();
+    }
+}
+
+function resetLyricsEditorLineNumberToggles() {
+    ['original', 'translated', 'photrans'].forEach(editorKey => {
+        const checkbox = document.getElementById(`${editorKey}EditorLineNumbers`);
+        if (checkbox) checkbox.checked = true;
+        const modalMap = {
+            original: 'lyricsOriginalEditorModal',
+            translated: 'lyricsTranslatedEditorModal',
+            photrans: 'lyricsPhotransEditorModal'
+        };
+        const modal = document.getElementById(modalMap[editorKey]);
+        const content = modal ? modal.querySelector('.lyrics-fullscreen-content') : null;
+        if (content) content.classList.remove('hide-line-numbers');
+    });
+}
+
+function updateOriginalEditorView() {
+    const textarea = document.getElementById('originalEditorTextarea');
+    const gutter = document.getElementById('originalEditorGutter');
+    if (!textarea) return;
+    renderEditorGutter(gutter, getLyricsEditorLineCount(textarea.value));
+    syncEditorGutterScroll(textarea, gutter);
+}
+
+function syncOriginalEditorToMain() {
+    const textarea = document.getElementById('originalEditorTextarea');
+    const main = document.getElementById('lyricsOriginal');
+    if (!textarea || !main) return;
+    if (main.value !== textarea.value) {
+        syncingOriginalEditorToMain = true;
+        try {
+            main.value = textarea.value;
+            main.dispatchEvent(new Event('input', { bubbles: true }));
+        } finally {
+            syncingOriginalEditorToMain = false;
+        }
+    }
+}
+
+function openLyricsOriginalEditor() {
+    const main = document.getElementById('lyricsOriginal');
+    const modal = document.getElementById('lyricsOriginalEditorModal');
+    const textarea = document.getElementById('originalEditorTextarea');
+    if (!main || !modal || !textarea) return;
+    const mainStart = typeof main.selectionStart === 'number' ? main.selectionStart : main.value.length;
+    const mainEnd = typeof main.selectionEnd === 'number' ? main.selectionEnd : mainStart;
+    textarea.value = main.value;
+    const furiganaMain = document.getElementById('useFurigana');
+    const assistMain = document.getElementById('photransAssistEnabled');
+    const furiganaModal = document.getElementById('fullscreenOriginalFurigana');
+    const assistModal = document.getElementById('fullscreenOriginalPhotransAssist');
+    if (furiganaModal) furiganaModal.checked = !!(furiganaMain && furiganaMain.checked);
+    if (assistModal) assistModal.checked = !!(assistMain && assistMain.checked);
+    modal.style.display = 'flex';
+    document.body.classList.add('lyrics-editor-open');
+    updateOriginalEditorView();
+    window.requestAnimationFrame(function () {
+        textarea.focus();
+        const maxPos = textarea.value.length;
+        textarea.setSelectionRange(Math.min(mainStart, maxPos), Math.min(mainEnd, maxPos));
+        updateOriginalEditorView();
+        ensureOriginalEditorCaretVisible();
+    });
+}
+
+function closeLyricsOriginalEditor() {
+    const modal = document.getElementById('lyricsOriginalEditorModal');
+    if (!modal) return;
+    const editor = document.getElementById('originalEditorTextarea');
+    if (editor) {
+        const trimmed = trimTrailingBlankLines(editor.value);
+        if (editor.value !== trimmed) {
+            editor.value = trimmed;
+        }
+    }
+    syncOriginalEditorToMain();
+    modal.style.display = 'none';
+    if (!isAnyLyricsEditorOpen()) {
+        document.body.classList.remove('lyrics-editor-open');
+    }
+    const main = document.getElementById('lyricsOriginal');
+    if (main) main.focus();
+    triggerLyricsEditorAutoSave();
+}
+
+function triggerLyricsEditorAutoSave() {
+    const autoSaveCheckbox = document.getElementById('autoSaveEnabled');
+    if (autoSaveCheckbox && autoSaveCheckbox.checked) {
+        saveFormData();
+    }
+}
+
+function getTranslationEditorState() {
+    const originalValue = document.getElementById('lyricsOriginal')?.value || '';
+    const originalLines = originalValue === '' ? [] : originalValue.split(/\r?\n/);
+    const textarea = document.getElementById('translatedEditorTextarea');
+    const translatedValue = textarea ? textarea.value : '';
+    const translatedLineCount = getLyricsEditorLineCount(translatedValue);
+    return {
+        originalLines,
+        translatedLineCount,
+        totalLines: Math.max(originalLines.length, translatedLineCount, 1)
+    };
+}
+
+function getTranslatedEditorActiveLineIndex() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return 0;
+    const cursor = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : 0;
+    return textarea.value.slice(0, cursor).split(/\r?\n/).length - 1;
+}
+
+function updateCompareOriginalHighlight() {
+    const originalLinesEl = document.getElementById('compareOriginalLines');
+    if (!originalLinesEl) return;
+    originalLinesEl.querySelectorAll('.lyrics-compare-original-line.active-line').forEach(el => {
+        el.classList.remove('active-line');
+    });
+    if (translatedEditorMode !== 'compare') return;
+    const originalValue = document.getElementById('lyricsOriginal')?.value || '';
+    if (!originalValue) return;
+    const originalLineCount = originalValue.split(/\r?\n/).length;
+    const activeIndex = getTranslatedEditorActiveLineIndex();
+    if (activeIndex < 0 || activeIndex >= originalLineCount) return;
+    const targetLine = originalLinesEl.querySelector(`.lyrics-compare-original-line[data-line-index="${activeIndex}"]`);
+    if (targetLine) targetLine.classList.add('active-line');
+}
+
+function renderCompareOriginalLines() {
+    const originalGutter = document.getElementById('compareOriginalGutter');
+    const originalLinesEl = document.getElementById('compareOriginalLines');
+    if (!originalGutter || !originalLinesEl) return;
+    const previousScrollTop = originalLinesEl.scrollTop;
+    const state = getTranslationEditorState();
+    renderEditorGutter(originalGutter, state.totalLines);
+    originalLinesEl.textContent = '';
+    for (let i = 0; i < state.totalLines; i++) {
+        const line = document.createElement('div');
+        line.className = 'lyrics-compare-original-line';
+        line.dataset.lineIndex = String(i);
+        line.textContent = state.originalLines[i] !== undefined ? state.originalLines[i] : '';
+        line.addEventListener('click', function () {
+            selectCompareOriginalLine(i);
+        });
+        originalLinesEl.appendChild(line);
+    }
+    originalLinesEl.scrollTop = previousScrollTop;
+    updateCompareOriginalHighlight();
+}
+
+function syncComparePanesScroll() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return;
+    const originalGutter = document.getElementById('compareOriginalGutter');
+    const originalLinesEl = document.getElementById('compareOriginalLines');
+    if (originalLinesEl) {
+        const leftMax = Math.max(0, originalLinesEl.scrollHeight - originalLinesEl.clientHeight);
+        const rightMax = Math.max(0, textarea.scrollHeight - textarea.clientHeight);
+        const targetLeft = Math.min(textarea.scrollTop, leftMax);
+        const rightAtBottom = rightMax > 0 && textarea.scrollTop >= rightMax - 1;
+        if (Math.abs(originalLinesEl.scrollTop - targetLeft) > 1 && !(rightAtBottom && originalLinesEl.scrollTop > targetLeft)) {
+            originalLinesEl.scrollTop = targetLeft;
+        }
+        if (originalGutter) originalGutter.scrollTop = originalLinesEl.scrollTop;
+    } else if (originalGutter) {
+        originalGutter.scrollTop = textarea.scrollTop;
+    }
+}
+
+function syncCompareScrollFromOriginal() {
+    const originalLinesEl = document.getElementById('compareOriginalLines');
+    const originalGutter = document.getElementById('compareOriginalGutter');
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!originalLinesEl) return;
+    if (originalGutter && Math.abs(originalGutter.scrollTop - originalLinesEl.scrollTop) > 1) {
+        originalGutter.scrollTop = originalLinesEl.scrollTop;
+    }
+    if (!textarea) return;
+    const rightMax = Math.max(0, textarea.scrollHeight - textarea.clientHeight);
+    const target = Math.min(originalLinesEl.scrollTop, rightMax);
+    if (Math.abs(textarea.scrollTop - target) > 1) {
+        textarea.scrollTop = target;
+    }
+    const translatedGutter = document.getElementById('translatedEditorGutter');
+    if (translatedGutter) translatedGutter.scrollTop = textarea.scrollTop;
+}
+
+function ensureTranslatedCompareLines() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    const originalLineCount = getOriginalLyricsLineCount();
+    if (!textarea || originalLineCount <= 0) return false;
+    const currentLineCount = getLyricsEditorLineCount(textarea.value);
+    if (currentLineCount >= originalLineCount) return false;
+    textarea.value += '\n'.repeat(originalLineCount - currentLineCount);
+    syncTranslatedEditorToMain();
+    return true;
+}
+
+function selectCompareOriginalLine(lineIndex) {
+    if (translatedEditorMode !== 'compare') return;
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return;
+    const padded = ensureTranslatedCompareLines();
+    if (padded) {
+        updateTranslatedEditorView();
+        syncComparePanesScroll();
+    }
+    let position = 0;
+    for (let i = 0; i < lineIndex; i++) {
+        const nextBreak = textarea.value.indexOf('\n', position);
+        if (nextBreak < 0) {
+            position = textarea.value.length;
+            break;
+        }
+        position = nextBreak + 1;
+    }
+    textarea.focus();
+    textarea.setSelectionRange(position, position);
+    ensureTranslatedEditorCaretVisible();
+    updateCompareOriginalHighlight();
+}
+
+function updateTranslatedEditorView() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    const gutter = document.getElementById('translatedEditorGutter');
+    if (!textarea) return;
+    renderEditorGutter(gutter, getLyricsEditorLineCount(textarea.value));
+    syncEditorGutterScroll(textarea, gutter);
+    if (translatedEditorMode === 'compare') {
+        renderCompareOriginalLines();
+        syncComparePanesScroll();
+    }
+}
+
+function syncTranslatedEditorToMain() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return;
+    if (translatedEditorCardElement) {
+        const card = translatedEditorCardElement;
+        if ((card._lyricsContent || '') !== textarea.value) {
+            card._lyricsContent = textarea.value;
+            updateLyricsMultiCardLineCount(card);
+            const cards = getLyricsMultiCards();
+            const isFirstCard = cards.length > 0 && cards[0] === card;
+            if (isFirstCard) {
+                const main = document.getElementById('lyricsTranslated');
+                if (main && main.value !== textarea.value) {
+                    syncingTranslatedEditorToMain = true;
+                    try {
+                        main.value = textarea.value;
+                        main.dispatchEvent(new Event('input', { bubbles: true }));
+                    } finally {
+                        syncingTranslatedEditorToMain = false;
+                    }
+                } else {
+                    updateLyricsLineCount();
+                }
+            } else {
+                updateLyricsLineCount();
+            }
+        }
+        return;
+    }
+    const main = document.getElementById('lyricsTranslated');
+    if (!main) return;
+    if (main.value !== textarea.value) {
+        syncingTranslatedEditorToMain = true;
+        try {
+            main.value = textarea.value;
+            main.dispatchEvent(new Event('input', { bubbles: true }));
+        } finally {
+            syncingTranslatedEditorToMain = false;
+        }
+    }
+}
+
+function onTranslatedEditorInput() {
+    syncTranslatedEditorToMain();
+    updateTranslatedEditorView();
+    ensureTranslatedEditorCaretVisible();
+    updateCompareOriginalHighlight();
+}
+
+function updateTranslatedEditorCursorLine() {
+    if (translatedEditorMode !== 'compare') return;
+    ensureTranslatedEditorCaretVisible();
+    updateCompareOriginalHighlight();
+}
+
+function moveTranslatedCaretToNextLineEnd() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return;
+    const position = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : 0;
+    const currentBreak = textarea.value.indexOf('\n', position);
+    let target;
+    if (currentBreak >= 0) {
+        const nextLineStart = currentBreak + 1;
+        const nextBreak = textarea.value.indexOf('\n', nextLineStart);
+        target = nextBreak >= 0 ? nextBreak : textarea.value.length;
+    } else {
+        target = textarea.value.length;
+    }
+    textarea.setSelectionRange(target, target);
+    ensureTranslatedEditorCaretVisible();
+    updateCompareOriginalHighlight();
+}
+
+function moveTranslatedCaretToPreviousLineEnd() {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return false;
+    const start = textarea.selectionStart;
+    if (start === null || start <= 0 || start !== textarea.selectionEnd) return false;
+    if (textarea.value[start - 1] !== '\n') return false;
+    const currentLineIsEmpty = start === textarea.value.length || textarea.value[start] === '\n';
+    if (!currentLineIsEmpty) return false;
+    textarea.setSelectionRange(start - 1, start - 1);
+    ensureTranslatedEditorCaretVisible();
+    updateCompareOriginalHighlight();
+    return true;
+}
+
+function replaceTranslatedSelectionKeepingLines(insertText) {
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!textarea) return false;
+    const start = Math.min(textarea.selectionStart, textarea.selectionEnd);
+    const end = Math.max(textarea.selectionStart, textarea.selectionEnd);
+    if (start === end) return false;
+    const selected = textarea.value.slice(start, end);
+    const preservedNewlines = selected.replace(/[^\n]/g, '');
+    const sanitizedInsert = String(insertText === undefined || insertText === null ? '' : insertText).replace(/\r\n?|\n/g, ' ');
+    const replacement = sanitizedInsert + preservedNewlines;
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    let inserted = false;
+    try {
+        inserted = document.execCommand('insertText', false, replacement);
+    } catch (e) {
+        inserted = false;
+    }
+    if (!inserted) {
+        textarea.setRangeText(replacement, start, end, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const cursor = start + sanitizedInsert.length;
+    textarea.setSelectionRange(cursor, cursor);
+    ensureTranslatedEditorCaretVisible();
+    updateCompareOriginalHighlight();
+    return true;
+}
+
+function handleTranslatedEditorKeyDown(event) {
+    if (translatedEditorMode !== 'compare' || event.isComposing) return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        moveTranslatedCaretToNextLineEnd();
+        return;
+    }
+    if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start === null || end === null) return;
+    if (end > start) {
+        const selected = textarea.value.slice(start, end);
+        if (selected.includes('\n')) {
+            event.preventDefault();
+            replaceTranslatedSelectionKeepingLines('');
+        }
+        return;
+    }
+    if (event.key === 'Backspace') {
+        if (start > 0 && textarea.value[start - 1] === '\n') {
+            event.preventDefault();
+            moveTranslatedCaretToPreviousLineEnd();
+        }
+    } else if (event.key === 'Delete') {
+        if (start < textarea.value.length && textarea.value[start] === '\n') {
+            event.preventDefault();
+        }
+    }
+}
+
+function handleTranslatedEditorBeforeInput(event) {
+    if (translatedEditorMode !== 'compare') return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    const inputType = event.inputType || '';
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start === null || end === null) return;
+    const hasSelection = end > start;
+    const selected = hasSelection ? textarea.value.slice(start, end) : '';
+    if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') {
+        event.preventDefault();
+        moveTranslatedCaretToNextLineEnd();
+        return;
+    }
+    if (inputType.indexOf('delete') === 0) {
+        if (hasSelection) {
+            if (selected.includes('\n')) {
+                event.preventDefault();
+                replaceTranslatedSelectionKeepingLines('');
+            }
+            return;
+        }
+        if (inputType.indexOf('Backward') !== -1) {
+            if (start > 0 && textarea.value[start - 1] === '\n') {
+                event.preventDefault();
+                moveTranslatedCaretToPreviousLineEnd();
+            }
+        } else if (inputType.indexOf('Forward') !== -1) {
+            if (start < textarea.value.length && textarea.value[start] === '\n') {
+                event.preventDefault();
+            }
+        }
+        return;
+    }
+    if (inputType.indexOf('insert') === 0) {
+        if (hasSelection && selected.includes('\n')) {
+            event.preventDefault();
+            replaceTranslatedSelectionKeepingLines(event.data || '');
+            return;
+        }
+        if (typeof event.data === 'string' && /[\r\n]/.test(event.data)) {
+            event.preventDefault();
+            const sanitized = event.data.replace(/\r\n?|\n/g, ' ');
+            textarea.setRangeText(sanitized, start, end, 'end');
+            const cursor = start + sanitized.length;
+            textarea.setSelectionRange(cursor, cursor);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }
+}
+
+function handleTranslatedPaste(event) {
+    if (translatedEditorMode !== 'compare') return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    const clipboardData = event.clipboardData || window.clipboardData;
+    const rawText = clipboardData ? (clipboardData.getData('text/plain') || '') : '';
+    if (!rawText) return;
+    event.preventDefault();
+    const sanitized = rawText.replace(/\r\n?|\n/g, ' ');
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = end > start ? textarea.value.slice(start, end) : '';
+    if (end > start && selected.includes('\n')) {
+        replaceTranslatedSelectionKeepingLines(sanitized);
+        return;
+    }
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    let inserted = false;
+    try {
+        inserted = document.execCommand('insertText', false, sanitized);
+    } catch (e) {
+        inserted = false;
+    }
+    if (!inserted) {
+        textarea.setRangeText(sanitized, start, end, 'end');
+        const cursor = start + sanitized.length;
+        textarea.setSelectionRange(cursor, cursor);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    updateCompareOriginalHighlight();
+}
+
+function handleTranslatedCut(event) {
+    if (translatedEditorMode !== 'compare') return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start === null || end === null || end <= start) return;
+    const selected = textarea.value.slice(start, end);
+    if (!selected.includes('\n')) return;
+    if (event.clipboardData) {
+        event.clipboardData.setData('text/plain', selected);
+    }
+    event.preventDefault();
+    replaceTranslatedSelectionKeepingLines('');
+}
+
+function setTranslatedEditorMode(mode) {
+    const previousMode = translatedEditorMode;
+    translatedEditorMode = mode === 'compare' ? 'compare' : 'normal';
+    const layout = document.getElementById('translatedEditorLayout');
+    const originalPane = document.getElementById('translatedCompareOriginalPane');
+    const paneTitle = document.getElementById('translatedPaneTitle');
+    const normalBtn = document.getElementById('translatedEditorNormalModeBtn');
+    const compareBtn = document.getElementById('translatedEditorCompareModeBtn');
+    const textarea = document.getElementById('translatedEditorTextarea');
+    const isCompare = translatedEditorMode === 'compare';
+    if (layout) layout.classList.toggle('compare-mode', isCompare);
+    if (originalPane) originalPane.style.display = isCompare ? 'flex' : 'none';
+    if (paneTitle) paneTitle.style.display = isCompare ? 'block' : 'none';
+    if (normalBtn) {
+        normalBtn.classList.toggle('active', !isCompare);
+        normalBtn.setAttribute('aria-pressed', String(!isCompare));
+    }
+    if (compareBtn) {
+        compareBtn.classList.toggle('active', isCompare);
+        compareBtn.setAttribute('aria-pressed', String(isCompare));
+    }
+    if (isCompare) {
+        ensureTranslatedCompareLines();
+    } else {
+        if (previousMode === 'compare' && textarea) {
+            const trimmed = trimTrailingBlankLines(textarea.value);
+            if (textarea.value !== trimmed) {
+                const oldStart = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : 0;
+                const oldEnd = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : oldStart;
+                textarea.value = trimmed;
+                const maxPos = trimmed.length;
+                textarea.setSelectionRange(Math.min(oldStart, maxPos), Math.min(oldEnd, maxPos));
+                syncTranslatedEditorToMain();
+            }
+        }
+    }
+    updateTranslatedEditorView();
+    updateCompareOriginalHighlight();
+    if (textarea) {
+        textarea.focus();
+        ensureTranslatedEditorCaretVisible();
+    }
+}
+
+function onTranslatedEditorNameInput() {
+    const nameField = document.getElementById('translatedEditorNameInput');
+    const card = translatedEditorCardElement;
+    if (!nameField || !card) return;
+    const cardNameInput = card.querySelector('[data-field="name"]');
+    if (!cardNameInput) return;
+    if (cardNameInput.value !== nameField.value) {
+        cardNameInput.value = nameField.value;
+        cardNameInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+}
+
+function openLyricsTranslatedEditor(cardElement = null) {
+    const main = document.getElementById('lyricsTranslated');
+    const modal = document.getElementById('lyricsTranslatedEditorModal');
+    const textarea = document.getElementById('translatedEditorTextarea');
+    if (!main || !modal || !textarea) return;
+    const targetCard = cardElement && cardElement.classList && cardElement.classList.contains('lyrics-multi-item')
+        ? cardElement
+        : null;
+    const mainStart = typeof main.selectionStart === 'number' ? main.selectionStart : main.value.length;
+    const mainEnd = typeof main.selectionEnd === 'number' ? main.selectionEnd : mainStart;
+    const originalValue = document.getElementById('lyricsOriginal')?.value || '';
+    const openInCompare = originalValue.trim() !== '';
+    translatedEditorCardElement = targetCard;
+    const title = document.getElementById('lyricsTranslatedEditorTitle');
+    const nameField = document.getElementById('translatedEditorNameInput');
+    if (title) title.textContent = targetCard ? '全屏编辑 -' : '全屏编辑 - 歌词译文';
+    if (nameField) {
+        if (targetCard) {
+            const cardNameInput = targetCard.querySelector('[data-field="name"]');
+            nameField.value = cardNameInput ? cardNameInput.value : '';
+            nameField.style.display = '';
+        } else {
+            nameField.value = '';
+            nameField.style.display = 'none';
+        }
+    }
+    textarea.value = targetCard ? (targetCard._lyricsContent || '') : main.value;
+    modal.style.display = 'flex';
+    document.body.classList.add('lyrics-editor-open');
+    setTranslatedEditorMode(openInCompare ? 'compare' : 'normal');
+    window.requestAnimationFrame(function () {
+        textarea.focus();
+        if (openInCompare) {
+            const lastNonEmptyPos = getLastNonEmptyTranslationPosition();
+            textarea.setSelectionRange(lastNonEmptyPos, lastNonEmptyPos);
+        } else if (targetCard) {
+            textarea.setSelectionRange(0, 0);
+        } else {
+            const maxPos = textarea.value.length;
+            textarea.setSelectionRange(Math.min(mainStart, maxPos), Math.min(mainEnd, maxPos));
+        }
+        updateTranslatedEditorView();
+        ensureTranslatedEditorCaretVisible();
+        updateCompareOriginalHighlight();
+    });
+}
+
+function closeLyricsTranslatedEditor() {
+    const modal = document.getElementById('lyricsTranslatedEditorModal');
+    if (!modal) return;
+    const editor = document.getElementById('translatedEditorTextarea');
+    if (editor) {
+        const trimmed = trimTrailingBlankLines(editor.value);
+        if (editor.value !== trimmed) {
+            editor.value = trimmed;
+        }
+    }
+    syncTranslatedEditorToMain();
+    const targetCard = translatedEditorCardElement;
+    translatedEditorCardElement = null;
+    const title = document.getElementById('lyricsTranslatedEditorTitle');
+    const nameField = document.getElementById('translatedEditorNameInput');
+    if (title) title.textContent = '全屏编辑 - 歌词译文';
+    if (nameField) {
+        nameField.value = '';
+        nameField.style.display = 'none';
+    }
+    translatedEditorMode = 'normal';
+    modal.style.display = 'none';
+    if (!isAnyLyricsEditorOpen()) {
+        document.body.classList.remove('lyrics-editor-open');
+    }
+    if (targetCard && targetCard.isConnected) {
+        const editBtn = targetCard.querySelector('.lyrics-multi-edit-btn');
+        if (editBtn) editBtn.focus();
+    } else {
+        const main = document.getElementById('lyricsTranslated');
+        if (main) main.focus();
+    }
+    triggerLyricsEditorAutoSave();
+}
+
+let photransEditorMode = 'normal';
+let syncingPhotransEditorToMain = false;
+
+function getLastNonEmptyPhotransPosition() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return 0;
+    return textarea.value.replace(/\s+$/, '').length;
+}
+
+function ensurePhotransEditorCaretVisible() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return;
+    ensureTextareaCaretVisible(textarea);
+    const gutter = document.getElementById('photransEditorGutter');
+    syncEditorGutterScroll(textarea, gutter);
+    if (photransEditorMode === 'compare') {
+        syncPhotransComparePanesScroll();
+    }
+}
+
+function getPhotransEditorState() {
+    const originalValue = document.getElementById('lyricsOriginal')?.value || '';
+    const originalLines = originalValue === '' ? [] : originalValue.split(/\r?\n/);
+    const textarea = document.getElementById('photransEditorTextarea');
+    const photransValue = textarea ? textarea.value : '';
+    const photransLineCount = getLyricsEditorLineCount(photransValue);
+    return {
+        originalLines,
+        photransLineCount,
+        totalLines: Math.max(originalLines.length, photransLineCount, 1)
+    };
+}
+
+function getPhotransEditorActiveLineIndex() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return 0;
+    const cursor = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : 0;
+    return textarea.value.slice(0, cursor).split(/\r?\n/).length - 1;
+}
+
+function updatePhotransCompareOriginalHighlight() {
+    const originalLinesEl = document.getElementById('photransCompareOriginalLines');
+    if (!originalLinesEl) return;
+    originalLinesEl.querySelectorAll('.lyrics-compare-original-line.active-line').forEach(el => {
+        el.classList.remove('active-line');
+    });
+    if (photransEditorMode !== 'compare') return;
+    const originalValue = document.getElementById('lyricsOriginal')?.value || '';
+    if (!originalValue) return;
+    const originalLineCount = originalValue.split(/\r?\n/).length;
+    const activeIndex = getPhotransEditorActiveLineIndex();
+    if (activeIndex < 0 || activeIndex >= originalLineCount) return;
+    const targetLine = originalLinesEl.querySelector(`.lyrics-compare-original-line[data-line-index="${activeIndex}"]`);
+    if (targetLine) targetLine.classList.add('active-line');
+}
+
+function renderPhotransCompareOriginalLines() {
+    const originalGutter = document.getElementById('photransCompareOriginalGutter');
+    const originalLinesEl = document.getElementById('photransCompareOriginalLines');
+    if (!originalGutter || !originalLinesEl) return;
+    const previousScrollTop = originalLinesEl.scrollTop;
+    const state = getPhotransEditorState();
+    renderEditorGutter(originalGutter, state.totalLines);
+    originalLinesEl.textContent = '';
+    for (let i = 0; i < state.totalLines; i++) {
+        const line = document.createElement('div');
+        line.className = 'lyrics-compare-original-line';
+        line.dataset.lineIndex = String(i);
+        line.textContent = state.originalLines[i] !== undefined ? state.originalLines[i] : '';
+        line.addEventListener('click', function () {
+            selectPhotransCompareOriginalLine(i);
+        });
+        originalLinesEl.appendChild(line);
+    }
+    originalLinesEl.scrollTop = previousScrollTop;
+    updatePhotransCompareOriginalHighlight();
+}
+
+function syncPhotransComparePanesScroll() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return;
+    const originalGutter = document.getElementById('photransCompareOriginalGutter');
+    const originalLinesEl = document.getElementById('photransCompareOriginalLines');
+    if (originalLinesEl) {
+        const leftMax = Math.max(0, originalLinesEl.scrollHeight - originalLinesEl.clientHeight);
+        const rightMax = Math.max(0, textarea.scrollHeight - textarea.clientHeight);
+        const targetLeft = Math.min(textarea.scrollTop, leftMax);
+        const rightAtBottom = rightMax > 0 && textarea.scrollTop >= rightMax - 1;
+        if (Math.abs(originalLinesEl.scrollTop - targetLeft) > 1 && !(rightAtBottom && originalLinesEl.scrollTop > targetLeft)) {
+            originalLinesEl.scrollTop = targetLeft;
+        }
+        if (originalGutter) originalGutter.scrollTop = originalLinesEl.scrollTop;
+    } else if (originalGutter) {
+        originalGutter.scrollTop = textarea.scrollTop;
+    }
+}
+
+function syncPhotransCompareScrollFromOriginal() {
+    const originalLinesEl = document.getElementById('photransCompareOriginalLines');
+    const originalGutter = document.getElementById('photransCompareOriginalGutter');
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!originalLinesEl) return;
+    if (originalGutter && Math.abs(originalGutter.scrollTop - originalLinesEl.scrollTop) > 1) {
+        originalGutter.scrollTop = originalLinesEl.scrollTop;
+    }
+    if (!textarea) return;
+    const rightMax = Math.max(0, textarea.scrollHeight - textarea.clientHeight);
+    const target = Math.min(originalLinesEl.scrollTop, rightMax);
+    if (Math.abs(textarea.scrollTop - target) > 1) {
+        textarea.scrollTop = target;
+    }
+    const photransGutter = document.getElementById('photransEditorGutter');
+    if (photransGutter) photransGutter.scrollTop = textarea.scrollTop;
+}
+
+function ensurePhotransCompareLines() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    const originalLineCount = getOriginalLyricsLineCount();
+    if (!textarea || originalLineCount <= 0) return false;
+    const currentLineCount = getLyricsEditorLineCount(textarea.value);
+    if (currentLineCount >= originalLineCount) return false;
+    textarea.value += '\n'.repeat(originalLineCount - currentLineCount);
+    syncPhotransEditorToMain();
+    return true;
+}
+
+function selectPhotransCompareOriginalLine(lineIndex) {
+    if (photransEditorMode !== 'compare') return;
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return;
+    const padded = ensurePhotransCompareLines();
+    if (padded) {
+        updatePhotransEditorView();
+        syncPhotransComparePanesScroll();
+    }
+    let position = 0;
+    for (let i = 0; i < lineIndex; i++) {
+        const nextBreak = textarea.value.indexOf('\n', position);
+        if (nextBreak < 0) {
+            position = textarea.value.length;
+            break;
+        }
+        position = nextBreak + 1;
+    }
+    textarea.focus();
+    textarea.setSelectionRange(position, position);
+    ensurePhotransEditorCaretVisible();
+    updatePhotransCompareOriginalHighlight();
+}
+
+function updatePhotransEditorView() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    const gutter = document.getElementById('photransEditorGutter');
+    if (!textarea) return;
+    renderEditorGutter(gutter, getLyricsEditorLineCount(textarea.value));
+    syncEditorGutterScroll(textarea, gutter);
+    if (photransEditorMode === 'compare') {
+        renderPhotransCompareOriginalLines();
+        syncPhotransComparePanesScroll();
+    }
+}
+
+function syncPhotransEditorToMain() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    const main = document.getElementById('lyricsPhotrans');
+    if (!textarea || !main) return;
+    if (main.value !== textarea.value) {
+        syncingPhotransEditorToMain = true;
+        try {
+            main.value = textarea.value;
+            main.dispatchEvent(new Event('input', { bubbles: true }));
+        } finally {
+            syncingPhotransEditorToMain = false;
+        }
+    }
+}
+
+function onPhotransEditorInput() {
+    syncPhotransEditorToMain();
+    updatePhotransEditorView();
+    ensurePhotransEditorCaretVisible();
+    updatePhotransCompareOriginalHighlight();
+}
+
+function updatePhotransEditorCursorLine() {
+    if (photransEditorMode !== 'compare') return;
+    ensurePhotransEditorCaretVisible();
+    updatePhotransCompareOriginalHighlight();
+}
+
+function movePhotransCaretToNextLineEnd() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return;
+    const position = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : 0;
+    const currentBreak = textarea.value.indexOf('\n', position);
+    let target;
+    if (currentBreak >= 0) {
+        const nextLineStart = currentBreak + 1;
+        const nextBreak = textarea.value.indexOf('\n', nextLineStart);
+        target = nextBreak >= 0 ? nextBreak : textarea.value.length;
+    } else {
+        target = textarea.value.length;
+    }
+    textarea.setSelectionRange(target, target);
+    ensurePhotransEditorCaretVisible();
+    updatePhotransCompareOriginalHighlight();
+}
+
+function movePhotransCaretToPreviousLineEnd() {
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return false;
+    const start = textarea.selectionStart;
+    if (start === null || start <= 0 || start !== textarea.selectionEnd) return false;
+    if (textarea.value[start - 1] !== '\n') return false;
+    const currentLineIsEmpty = start === textarea.value.length || textarea.value[start] === '\n';
+    if (!currentLineIsEmpty) return false;
+    textarea.setSelectionRange(start - 1, start - 1);
+    ensurePhotransEditorCaretVisible();
+    updatePhotransCompareOriginalHighlight();
+    return true;
+}
+
+function replacePhotransSelectionKeepingLines(insertText) {
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!textarea) return false;
+    const start = Math.min(textarea.selectionStart, textarea.selectionEnd);
+    const end = Math.max(textarea.selectionStart, textarea.selectionEnd);
+    if (start === end) return false;
+    const selected = textarea.value.slice(start, end);
+    const preservedNewlines = selected.replace(/[^\n]/g, '');
+    const sanitizedInsert = String(insertText === undefined || insertText === null ? '' : insertText).replace(/\r\n?|\n/g, ' ');
+    const replacement = sanitizedInsert + preservedNewlines;
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    let inserted = false;
+    try {
+        inserted = document.execCommand('insertText', false, replacement);
+    } catch (e) {
+        inserted = false;
+    }
+    if (!inserted) {
+        textarea.setRangeText(replacement, start, end, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const cursor = start + sanitizedInsert.length;
+    textarea.setSelectionRange(cursor, cursor);
+    ensurePhotransEditorCaretVisible();
+    updatePhotransCompareOriginalHighlight();
+    return true;
+}
+
+function handlePhotransEditorKeyDown(event) {
+    if (photransEditorMode !== 'compare' || event.isComposing) return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        movePhotransCaretToNextLineEnd();
+        return;
+    }
+    if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start === null || end === null) return;
+    if (end > start) {
+        const selected = textarea.value.slice(start, end);
+        if (selected.includes('\n')) {
+            event.preventDefault();
+            replacePhotransSelectionKeepingLines('');
+        }
+        return;
+    }
+    if (event.key === 'Backspace') {
+        if (start > 0 && textarea.value[start - 1] === '\n') {
+            event.preventDefault();
+            movePhotransCaretToPreviousLineEnd();
+        }
+    } else if (event.key === 'Delete') {
+        if (start < textarea.value.length && textarea.value[start] === '\n') {
+            event.preventDefault();
+        }
+    }
+}
+
+function handlePhotransEditorBeforeInput(event) {
+    if (photransEditorMode !== 'compare') return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    const inputType = event.inputType || '';
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start === null || end === null) return;
+    const hasSelection = end > start;
+    const selected = hasSelection ? textarea.value.slice(start, end) : '';
+    if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') {
+        event.preventDefault();
+        movePhotransCaretToNextLineEnd();
+        return;
+    }
+    if (inputType.indexOf('delete') === 0) {
+        if (hasSelection) {
+            if (selected.includes('\n')) {
+                event.preventDefault();
+                replacePhotransSelectionKeepingLines('');
+            }
+            return;
+        }
+        if (inputType.indexOf('Backward') !== -1) {
+            if (start > 0 && textarea.value[start - 1] === '\n') {
+                event.preventDefault();
+                movePhotransCaretToPreviousLineEnd();
+            }
+        } else if (inputType.indexOf('Forward') !== -1) {
+            if (start < textarea.value.length && textarea.value[start] === '\n') {
+                event.preventDefault();
+            }
+        }
+        return;
+    }
+    if (inputType.indexOf('insert') === 0) {
+        if (hasSelection && selected.includes('\n')) {
+            event.preventDefault();
+            replacePhotransSelectionKeepingLines(event.data || '');
+            return;
+        }
+        if (typeof event.data === 'string' && /[\r\n]/.test(event.data)) {
+            event.preventDefault();
+            const sanitized = event.data.replace(/\r\n?|\n/g, ' ');
+            textarea.setRangeText(sanitized, start, end, 'end');
+            const cursor = start + sanitized.length;
+            textarea.setSelectionRange(cursor, cursor);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }
+}
+
+function handlePhotransPaste(event) {
+    if (photransEditorMode !== 'compare') return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    const clipboardData = event.clipboardData || window.clipboardData;
+    const rawText = clipboardData ? (clipboardData.getData('text/plain') || '') : '';
+    if (!rawText) return;
+    event.preventDefault();
+    const sanitized = rawText.replace(/\r\n?|\n/g, ' ');
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = end > start ? textarea.value.slice(start, end) : '';
+    if (end > start && selected.includes('\n')) {
+        replacePhotransSelectionKeepingLines(sanitized);
+        return;
+    }
+    textarea.focus();
+    textarea.setSelectionRange(start, end);
+    let inserted = false;
+    try {
+        inserted = document.execCommand('insertText', false, sanitized);
+    } catch (e) {
+        inserted = false;
+    }
+    if (!inserted) {
+        textarea.setRangeText(sanitized, start, end, 'end');
+        const cursor = start + sanitized.length;
+        textarea.setSelectionRange(cursor, cursor);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    updatePhotransCompareOriginalHighlight();
+}
+
+function handlePhotransCut(event) {
+    if (photransEditorMode !== 'compare') return;
+    const textarea = event.currentTarget;
+    if (!textarea) return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start === null || end === null || end <= start) return;
+    const selected = textarea.value.slice(start, end);
+    if (!selected.includes('\n')) return;
+    if (event.clipboardData) {
+        event.clipboardData.setData('text/plain', selected);
+    }
+    event.preventDefault();
+    replacePhotransSelectionKeepingLines('');
+}
+
+function setPhotransEditorMode(mode) {
+    const previousMode = photransEditorMode;
+    photransEditorMode = mode === 'compare' ? 'compare' : 'normal';
+    const layout = document.getElementById('photransEditorLayout');
+    const originalPane = document.getElementById('photransCompareOriginalPane');
+    const paneTitle = document.getElementById('photransPaneTitle');
+    const normalBtn = document.getElementById('photransEditorNormalModeBtn');
+    const compareBtn = document.getElementById('photransEditorCompareModeBtn');
+    const textarea = document.getElementById('photransEditorTextarea');
+    const isCompare = photransEditorMode === 'compare';
+    if (layout) layout.classList.toggle('compare-mode', isCompare);
+    if (originalPane) originalPane.style.display = isCompare ? 'flex' : 'none';
+    if (paneTitle) paneTitle.style.display = isCompare ? 'block' : 'none';
+    if (normalBtn) {
+        normalBtn.classList.toggle('active', !isCompare);
+        normalBtn.setAttribute('aria-pressed', String(!isCompare));
+    }
+    if (compareBtn) {
+        compareBtn.classList.toggle('active', isCompare);
+        compareBtn.setAttribute('aria-pressed', String(isCompare));
+    }
+    if (isCompare) {
+        ensurePhotransCompareLines();
+    } else {
+        if (previousMode === 'compare' && textarea) {
+            const trimmed = trimTrailingBlankLines(textarea.value);
+            if (textarea.value !== trimmed) {
+                const oldStart = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : 0;
+                const oldEnd = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : oldStart;
+                textarea.value = trimmed;
+                const maxPos = trimmed.length;
+                textarea.setSelectionRange(Math.min(oldStart, maxPos), Math.min(oldEnd, maxPos));
+                syncPhotransEditorToMain();
+            }
+        }
+    }
+    updatePhotransEditorView();
+    updatePhotransCompareOriginalHighlight();
+    if (textarea) {
+        textarea.focus();
+        ensurePhotransEditorCaretVisible();
+    }
+}
+
+function openLyricsPhotransEditor() {
+    const main = document.getElementById('lyricsPhotrans');
+    const modal = document.getElementById('lyricsPhotransEditorModal');
+    const textarea = document.getElementById('photransEditorTextarea');
+    if (!main || !modal || !textarea) return;
+    const mainStart = typeof main.selectionStart === 'number' ? main.selectionStart : main.value.length;
+    const mainEnd = typeof main.selectionEnd === 'number' ? main.selectionEnd : mainStart;
+    const originalValue = document.getElementById('lyricsOriginal')?.value || '';
+    const openInCompare = originalValue.trim() !== '';
+    textarea.value = main.value;
+    modal.style.display = 'flex';
+    document.body.classList.add('lyrics-editor-open');
+    setPhotransEditorMode(openInCompare ? 'compare' : 'normal');
+    window.requestAnimationFrame(function () {
+        textarea.focus();
+        if (openInCompare) {
+            const lastNonEmptyPos = getLastNonEmptyPhotransPosition();
+            textarea.setSelectionRange(lastNonEmptyPos, lastNonEmptyPos);
+        } else {
+            const maxPos = textarea.value.length;
+            textarea.setSelectionRange(Math.min(mainStart, maxPos), Math.min(mainEnd, maxPos));
+        }
+        updatePhotransEditorView();
+        ensurePhotransEditorCaretVisible();
+        updatePhotransCompareOriginalHighlight();
+    });
+}
+
+function closeLyricsPhotransEditor() {
+    const modal = document.getElementById('lyricsPhotransEditorModal');
+    if (!modal) return;
+    const editor = document.getElementById('photransEditorTextarea');
+    if (editor) {
+        const trimmed = trimTrailingBlankLines(editor.value);
+        if (editor.value !== trimmed) {
+            editor.value = trimmed;
+        }
+    }
+    syncPhotransEditorToMain();
+    photransEditorMode = 'normal';
+    modal.style.display = 'none';
+    if (!isAnyLyricsEditorOpen()) {
+        document.body.classList.remove('lyrics-editor-open');
+    }
+    const main = document.getElementById('lyricsPhotrans');
+    if (main) main.focus();
+    triggerLyricsEditorAutoSave();
+}
+
+function initLyricsEditors() {
+    const originalEditor = document.getElementById('originalEditorTextarea');
+    const originalGutter = document.getElementById('originalEditorGutter');
+    if (originalEditor) {
+        originalEditor.addEventListener('input', function () {
+            syncOriginalEditorToMain();
+            updateOriginalEditorView();
+        });
+        originalEditor.addEventListener('scroll', function () {
+            syncEditorGutterScroll(originalEditor, originalGutter);
+        });
+    }
+    const translatedEditor = document.getElementById('translatedEditorTextarea');
+    const translatedGutter = document.getElementById('translatedEditorGutter');
+    if (translatedEditor) {
+        translatedEditor.addEventListener('input', onTranslatedEditorInput);
+        translatedEditor.addEventListener('keydown', handleTranslatedEditorKeyDown);
+        translatedEditor.addEventListener('beforeinput', handleTranslatedEditorBeforeInput);
+        translatedEditor.addEventListener('paste', handleTranslatedPaste);
+        translatedEditor.addEventListener('cut', handleTranslatedCut);
+        translatedEditor.addEventListener('scroll', function () {
+            syncEditorGutterScroll(translatedEditor, translatedGutter);
+            if (translatedEditorMode === 'compare') {
+                syncComparePanesScroll();
+            }
+        });
+        ['click', 'keyup', 'mouseup', 'focus', 'select'].forEach(eventName => {
+            translatedEditor.addEventListener(eventName, updateTranslatedEditorCursorLine);
+        });
+        document.addEventListener('selectionchange', function () {
+            if (document.activeElement === translatedEditor) {
+                updateTranslatedEditorCursorLine();
+            }
+        });
+    }
+
+    const compareOriginalLinesEl = document.getElementById('compareOriginalLines');
+    if (compareOriginalLinesEl) {
+        compareOriginalLinesEl.addEventListener('scroll', function () {
+            if (translatedEditorMode === 'compare') {
+                syncCompareScrollFromOriginal();
+            }
+        });
+    }
+
+    const photransEditor = document.getElementById('photransEditorTextarea');
+    const photransGutter = document.getElementById('photransEditorGutter');
+    if (photransEditor) {
+        photransEditor.addEventListener('input', onPhotransEditorInput);
+        photransEditor.addEventListener('keydown', handlePhotransEditorKeyDown);
+        photransEditor.addEventListener('beforeinput', handlePhotransEditorBeforeInput);
+        photransEditor.addEventListener('paste', handlePhotransPaste);
+        photransEditor.addEventListener('cut', handlePhotransCut);
+        photransEditor.addEventListener('scroll', function () {
+            syncEditorGutterScroll(photransEditor, photransGutter);
+            if (photransEditorMode === 'compare') {
+                syncPhotransComparePanesScroll();
+            }
+        });
+        ['click', 'keyup', 'mouseup', 'focus', 'select'].forEach(eventName => {
+            photransEditor.addEventListener(eventName, updatePhotransEditorCursorLine);
+        });
+        document.addEventListener('selectionchange', function () {
+            if (document.activeElement === photransEditor) {
+                updatePhotransEditorCursorLine();
+            }
+        });
+    }
+
+    const photransCompareOriginalLinesEl = document.getElementById('photransCompareOriginalLines');
+    if (photransCompareOriginalLinesEl) {
+        photransCompareOriginalLinesEl.addEventListener('scroll', function () {
+            if (photransEditorMode === 'compare') {
+                syncPhotransCompareScrollFromOriginal();
+            }
+        });
+    }
+
+    const mainOriginal = document.getElementById('lyricsOriginal');
+    if (mainOriginal) {
+        mainOriginal.addEventListener('input', function () {
+            if (!syncingOriginalEditorToMain) {
+                const modal = document.getElementById('lyricsOriginalEditorModal');
+                if (originalEditor && modal && modal.style.display !== 'none' && originalEditor.value !== mainOriginal.value) {
+                    originalEditor.value = mainOriginal.value;
+                    updateOriginalEditorView();
+                }
+            }
+            const translatedModal = document.getElementById('lyricsTranslatedEditorModal');
+            if (translatedModal && translatedModal.style.display !== 'none') {
+                updateTranslatedEditorView();
+                updateCompareOriginalHighlight();
+            }
+            const photransModal = document.getElementById('lyricsPhotransEditorModal');
+            if (photransModal && photransModal.style.display !== 'none') {
+                updatePhotransEditorView();
+                updatePhotransCompareOriginalHighlight();
+            }
+        });
+    }
+    const mainTranslated = document.getElementById('lyricsTranslated');
+    if (mainTranslated) {
+        mainTranslated.addEventListener('input', function () {
+            if (syncingTranslatedEditorToMain) return;
+            if (translatedEditorCardElement) return;
+            const modal = document.getElementById('lyricsTranslatedEditorModal');
+            if (translatedEditor && modal && modal.style.display !== 'none' && translatedEditor.value !== mainTranslated.value) {
+                translatedEditor.value = mainTranslated.value;
+                updateTranslatedEditorView();
+                updateCompareOriginalHighlight();
+            }
+        });
+    }
+    const mainPhotrans = document.getElementById('lyricsPhotrans');
+    if (mainPhotrans) {
+        mainPhotrans.addEventListener('input', function () {
+            if (syncingPhotransEditorToMain) return;
+            const modal = document.getElementById('lyricsPhotransEditorModal');
+            if (photransEditor && modal && modal.style.display !== 'none' && photransEditor.value !== mainPhotrans.value) {
+                photransEditor.value = mainPhotrans.value;
+                updatePhotransEditorView();
+                updatePhotransCompareOriginalHighlight();
+            }
+        });
+    }
+
+    const furiganaModal = document.getElementById('fullscreenOriginalFurigana');
+    const assistModal = document.getElementById('fullscreenOriginalPhotransAssist');
+    const furiganaMain = document.getElementById('useFurigana');
+    const assistMain = document.getElementById('photransAssistEnabled');
+    if (furiganaModal && furiganaMain) {
+        furiganaModal.addEventListener('change', function () {
+            furiganaMain.checked = furiganaModal.checked;
+            furiganaMain.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        furiganaMain.addEventListener('change', function () {
+            furiganaModal.checked = furiganaMain.checked;
+        });
+    }
+    if (assistModal && assistMain) {
+        assistModal.addEventListener('change', function () {
+            assistMain.checked = assistModal.checked;
+            assistMain.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        assistMain.addEventListener('change', function () {
+            assistModal.checked = assistMain.checked;
+        });
+    }
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        if (isLyricsEditorOpen('lyricsOriginalEditorModal')) {
+            closeLyricsOriginalEditor();
+            return;
+        }
+        if (isLyricsEditorOpen('lyricsTranslatedEditorModal')) {
+            closeLyricsTranslatedEditor();
+            return;
+        }
+        if (isLyricsEditorOpen('lyricsPhotransEditorModal')) {
+            closeLyricsPhotransEditor();
+        }
+    });
 }
 
 function getCheckboxValue(id) {
@@ -4013,6 +6335,7 @@ function generateWikiText() {
     const lyricsPhotrans = getFormValue('lyricsPhotrans');
     const lyricsRestoreBK = getCheckboxValue('lyricsRestoreBK');
     const lyricsTemplate = getFormValue('lyricsTemplate') || 'LyricsKai';
+    const lyricsMultiVersions = getLyricsMultiVersionsData();
     const lyricsAdvancedParams = getAdvancedParamsData('lyrics');
     const lyricsTemplateParams = lyricsAdvancedParams.filter(param => !param.key.startsWith('__'));
     const photransButtonOption = (getAdvancedParamValue('lyrics', '__photransButton', '') || '').trim();
@@ -4024,7 +6347,6 @@ function generateWikiText() {
     const vocaloidCollectionRank = getFormValue('vocaloidCollectionRank');
     const humanVersion = getFormValue('humanVersion');
     const extraIntro = getFormValue('extraIntro');
-    const producerRawMarkup = getFormValue('producerRawMarkup');
     const customImageInfo = getFormValue('customImageInfo');
     const nndClassExtra = getFormValue('nndClassExtra');
     const bbClassExtra = getFormValue('bbClassExtra');
@@ -4047,7 +6369,7 @@ function generateWikiText() {
     const songNameOriginalLj = getCheckboxValue('songNameOriginalLj');
     const producerNameLj = getCheckboxValue('producerNameLj');
     
-    const producerLinks = buildProducerLinksFromForm(producerRawMarkup);
+    const producerLinks = buildProducerLinksFromForm();
     const producerLink = producerLinks.join('、');
     const producerDisplayLink = producerLinks.join('、');
 
@@ -4103,11 +6425,9 @@ function generateWikiText() {
 
     let wikiText = '';
 
-    const titleReplacementMode = getFormValue('titleReplacement') || 'none';
-    if (titleReplacementMode === 'original' && songNameOriginal) {
+    const useTitleReplacement = getCheckboxValue('titleReplacement');
+    if (useTitleReplacement && songNameOriginal) {
         wikiText += `{{标题替换|${formatPositionalParamValue(applyLjTemplate(songNameOriginal, songNameOriginalLj))}}}\n`;
-    } else if (titleReplacementMode === 'english' && songNameEnglish) {
-        wikiText += `{{标题替换|${formatPositionalParamValue(songNameEnglish)}}}\n`;
     }
 
     if (topTemplates.length > 0) {
@@ -4622,33 +6942,90 @@ ${leadFirstParagraph}
         wikiText += photransButtonParams ? `{{Photrans/button|${photransButtonParams}}}\n` : `{{Photrans/button}}\n`;
     }
 
-    wikiText += `{{${lyricsTemplate}\n`;
+    const isMultiLyrics = isLyricsMultiTemplateValue(lyricsTemplate);
+    const isColorsMultiLyrics = lyricsTemplate === 'LyricsKai/colors/multi';
+    if (isMultiLyrics) {
+        const safeVersionNames = getSafeLyricsMultiVersionNames(lyricsMultiVersions);
+        const versionDefinitions = ['original[l]'];
+        lyricsMultiVersions.forEach((version, index) => {
+            const alias = index === 0 ? '[r,tra]' : '';
+            versionDefinitions.push(`${safeVersionNames[index]}${alias}`);
+        });
+        wikiText += `{{LyricsKai/multi\n`;
+        wikiText += `|${versionDefinitions.join('|')}\n`;
+        lyricsTemplateParams.forEach(param => {
+            if (isColorsMultiLyrics && param.key === 'colorsMode') return;
+            wikiText += `|${param.key}=${param.value}\n`;
+        });
+        if (isColorsMultiLyrics) {
+            wikiText += `|colorsMode=on\n`;
+        }
+        lyricsMultiVersions.forEach((version, index) => {
+            if (version.lang) {
+                wikiText += `|${safeVersionNames[index]}lang=${version.lang}\n`;
+            }
+        });
+        if (isColorsMultiLyrics) {
+            lyricsMultiVersions.forEach((version, index) => {
+                const versionName = safeVersionNames[index];
+                const explicitColorKeys = new Set([`${versionName}Colors`]);
+                if (index === 0) {
+                    explicitColorKeys.add('rColors');
+                    explicitColorKeys.add('traColors');
+                }
+                const hasExplicit = lyricsTemplateParams.some(param => explicitColorKeys.has(param.key));
+                if (!hasExplicit) {
+                    wikiText += `|${versionName}Colors=on\n`;
+                }
+            });
+        }
+        wikiText += `|original=\n`;
+        if (lyricsOriginal) {
+            if (useFurigana) {
+                wikiText += `{{振假名|template=Photrans\n`;
+                wikiText += `|${formatPositionalParamValue(lyricsOriginal)}\n`;
+                wikiText += `}}\n`;
+            } else {
+                wikiText += `${lyricsOriginal}\n`;
+            }
+        }
+        lyricsMultiVersions.forEach((version, index) => {
+            wikiText += `|${safeVersionNames[index]}=\n`;
+            const content = (version.content || '').trim();
+            if (content) {
+                wikiText += `${content}\n`;
+            }
+        });
+        wikiText += `}}\n`;
+    } else {
+        wikiText += `{{${lyricsTemplate}\n`;
 
-    lyricsTemplateParams.forEach(param => {
-        wikiText += `|${param.key}=${param.value}\n`;
-    });
-    
-    wikiText += `|original=\n`;
-    if (lyricsOriginal) {
-        if (useFurigana) {
-            wikiText += `{{振假名|template=Photrans\n`;
-            wikiText += `|${formatPositionalParamValue(lyricsOriginal)}\n`;
-            wikiText += `}}\n`;
-        } else {
-            wikiText += `${lyricsOriginal}\n`;
+        lyricsTemplateParams.forEach(param => {
+            wikiText += `|${param.key}=${param.value}\n`;
+        });
+
+        wikiText += `|original=\n`;
+        if (lyricsOriginal) {
+            if (useFurigana) {
+                wikiText += `{{振假名|template=Photrans\n`;
+                wikiText += `|${formatPositionalParamValue(lyricsOriginal)}\n`;
+                wikiText += `}}\n`;
+            } else {
+                wikiText += `${lyricsOriginal}\n`;
+            }
         }
-    }
-    wikiText += `|translated=\n`;
-    if (lyricsTranslated) {
-        wikiText += `${lyricsTranslated}\n`;
-    }
-    if (lyricsTemplate === 'LyricsKai/Roma') {
-        wikiText += `|photrans=\n`;
-        if (lyricsPhotrans) {
-            wikiText += `${lyricsPhotrans}\n`;
+        wikiText += `|translated=\n`;
+        if (lyricsTranslated) {
+            wikiText += `${lyricsTranslated}\n`;
         }
+        if (lyricsTemplate === 'LyricsKai/Roma') {
+            wikiText += `|photrans=\n`;
+            if (lyricsPhotrans) {
+                wikiText += `${lyricsPhotrans}\n`;
+            }
+        }
+        wikiText += `}}\n`;
     }
-    wikiText += `}}\n`;
 
     wikiText += formatExtraSections(extraSections, 'afterLyrics');
 
@@ -4717,6 +7094,8 @@ ${leadFirstParagraph}
             wikiText += `[[Category:${category}]]\n`;
         }
     }
+
+    wikiText = trimTrailingBlankLines(wikiText);
 
     document.getElementById('output').value = wikiText;
     showToast('WikiText生成成功！');
@@ -4790,6 +7169,7 @@ function clearForm() {
         document.querySelectorAll('input[type="radio"]').forEach(radio => {
             radio.checked = radio.hasAttribute('checked');
         });
+        resetLyricsEditorLineNumberToggles();
 
         initProducerList();
         initExtraSectionsList();
@@ -4805,6 +7185,9 @@ function clearForm() {
         initVocalistList();
         initOtherSubmissionsList();
         document.getElementById('otherAlbumsList').innerHTML = '';
+        lyricsMultiModeActive = false;
+        lyricsMultiModeInitialized = false;
+        clearLyricsMultiVersions();
 
         syncFormUI();
         scheduleFormLayout();
