@@ -707,6 +707,7 @@
                                 <option value="LyricsKai/hover">LyricsKai/hover（悬停模式）</option>
                                 <option value="LyricsKai/colors/hover">LyricsKai/colors/hover（多歌手配色 + 悬停）</option>
                                 <option value="LyricsKai/Roma">LyricsKai/Roma（全文罗马字）</option>
+                                <option value="LyricsKai/Roma/hover">LyricsKai/Roma/hover（全文罗马字 + 悬停高亮）</option>
                                 <option value="LyricsKai/multi">LyricsKai/multi（多翻译版本）</option>
                                 <option value="LyricsKai/colors/multi">LyricsKai/colors/multi（多歌手配色 + 多翻译版本）</option>
                             </select>
@@ -716,6 +717,7 @@
                                 <button type="button" id="lyricsRomaBtn" class="nationality-btn segmented-btn lyrics-branch-btn" data-col="3" onclick="toggleLyricsBranch('roma')" aria-pressed="false">Roma</button>
                                 <button type="button" id="lyricsMultiBtn" class="nationality-btn segmented-btn lyrics-branch-btn" data-col="4" onclick="toggleLyricsBranch('multi')" aria-pressed="false">Multi</button>
                             </div>
+                            <p class="help-text" id="lyricsBranchSyntaxHint" style="display: none;"></p>
                         </div>
 
                         <div class="form-group">
@@ -724,7 +726,8 @@
                             <button type="button" class="btn btn-small btn-outline" onclick="openAdvancedParamModal('lyrics')" style="margin-top: 12px;">
                                 + 添加高级参数
                             </button>
-                            <p class="help-text">额外设置歌词框样式或输出选项。</p>
+                            <p class="help-text" id="lyricsAdvancedParamsScopeHint"></p>
+                            <p class="help-text">额外设置歌词框样式或输出选项；可用参数会随当前 LyricsKai 分支变化。</p>
                         </div>
 
                         <div class="form-group">
@@ -746,7 +749,7 @@
                                     <span>Photrans辅助</span>
                                 </label>
                             </div>
-                            <p class="help-text"><strong>请勿使用机器翻译！</strong>可使用 {{Photrans|汉字|假名}} 行内注音；hover 模板支持行尾 #HoverWithNextLine、#NoHover 标记。</p>
+                            <p class="help-text"><strong>请勿使用机器翻译！</strong>可使用 {{Photrans|汉字|假名}} 行内注音。</p>
                         </div>
 
                         <div class="form-group" id="lyricsTranslatedGroup">
@@ -763,9 +766,19 @@
 
                         <div class="form-group" id="lyricsMultiGroup" style="display: none;">
                             <label>歌词译文</label>
+                            <div class="lyrics-multi-options">
+                                <label class="checkbox-label" id="lyricsMultiColorModeLabel">
+                                    <input type="checkbox" id="lyricsMultiColorMode" name="lyricsMultiColorMode" onchange="onLyricsMultiColorModeChange()">
+                                    <span>启用多歌手颜色解析（colorsMode=on）</span>
+                                </label>
+                                <label class="checkbox-label" id="lyricsMultiErrMsgLabel" title="对应 multi 模板的 errMsg=off：忽略版本定义等错误并继续渲染">
+                                    <input type="checkbox" id="lyricsMultiErrMsgOff" name="lyricsMultiErrMsgOff">
+                                    <span>不显示模板错误提示（errMsg=off，调试用）</span>
+                                </label>
+                            </div>
                             <div id="lyricsMultiList" class="lyrics-multi-list"></div>
                             <button type="button" id="addLyricsMultiVersionBtn" class="btn btn-small btn-outline" onclick="addLyricsMultiVersion()" style="margin-top: 12px;">+ 添加译文</button>
-                            <p class="help-text">每个译文对应多列歌词中的一列；可拖动调整顺序。</p>
+                            <p class="help-text">每个译文对应多列歌词中的一列；可拖动调整顺序。每张卡片可选择样式与是否解析颜色标记；勾选卡片颜色会自动开启上方的颜色解析开关。全局 rlang / rstyle / traColors 仅作用于首张译文卡片（带 [r,tra] 别名），其余译文请使用卡片字段。</p>
                         </div>
 
                         <div class="form-group" id="lyricsRomaGroup" style="display: none;">
@@ -777,12 +790,41 @@
                                 <button type="button" class="btn btn-small btn-outline lyrics-fullscreen-btn" onclick="openLyricsPhotransEditor()">全屏编辑</button>
                             </div>
                             <textarea id="lyricsPhotrans" name="lyricsPhotrans" rows="6" placeholder="请粘贴与原文逐行对应的罗马字歌词..." oninput="updateLyricsLineCount()"></textarea>
-                            <p class="help-text">对应 LyricsKai/Roma 的 photrans 参数。</p>
+                            <p class="help-text">对应 LyricsKai/Roma 与 LyricsKai/Roma/hover 的 photrans 参数：必须与歌词原文逐行一一对应（空行也需保留占位；不需注音的行可填 <code>&amp;#x200B;</code>）。</p>
+                            <div class="lyrics-roma-options">
+                                <label class="checkbox-label" id="lyricsRomaFoldLabel">
+                                    <input type="checkbox" id="lyricsRomaFold" name="lyricsRomaFold">
+                                    <span>罗马字默认展开（fold=on）</span>
+                                </label>
+                                <div class="lyrics-roma-name-row">
+                                    <label for="lyricsRomaName">折叠标签名称（name）</label>
+                                    <input type="text" id="lyricsRomaName" name="lyricsRomaName" placeholder="留空默认 l" aria-label="Roma 折叠标签名称">
+                                </div>
+                                <label class="checkbox-label" id="lyricsRomaButtonEnabledLabel">
+                                    <input type="checkbox" id="lyricsRomaButtonEnabled" name="lyricsRomaButtonEnabled">
+                                    <span>输出 Roma 折叠按钮（LyricsKai/Roma/button）</span>
+                                </label>
+                                <label class="checkbox-label" id="lyricsRomaButtonOmitPhotransLabel">
+                                    <input type="checkbox" id="lyricsRomaButtonOmitPhotrans" name="lyricsRomaButtonOmitPhotrans">
+                                    <span>折叠按钮中不输出 Photrans 按钮（1=off）</span>
+                                </label>
+                                <p class="help-text">设置 name 时需同时勾选“输出 Roma 折叠按钮”，按钮的 name 与模板 name 将保持一致。</p>
+                            </div>
                         </div>
 
                         <div id="lyricsLineWarning" class="warning-box" style="display: none;">
                             <span class="warning-icon">⚠️</span>
                             <span id="lyricsLineWarningText"></span>
+                        </div>
+
+                        <div id="lyricsHoverWarning" class="warning-box" style="display: none;">
+                            <span class="warning-icon">⚠️</span>
+                            <span id="lyricsHoverWarningText"></span>
+                        </div>
+
+                        <div id="lyricsValidationWarning" class="warning-box" style="display: none;">
+                            <span class="warning-icon">⚠️</span>
+                            <span id="lyricsValidationWarningText"></span>
                         </div>
 
                         <div class="form-group" style="margin-top: 12px;">
@@ -896,7 +938,7 @@
 
         <footer>
             <p>VocaScribe | VOCALOID 歌曲条目生成器 For Vocawiki</p>
-            <p class="footer-note">生成后请先预览再提交。| 作者：珞珝 | Beta <span id="vocaloid-version">1017</span></p>
+            <p class="footer-note">生成后请先预览再提交。| 作者：珞珝 | Beta <span id="vocaloid-version">1018</span></p>
         </footer>
     </div>
 

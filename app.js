@@ -1,5 +1,5 @@
 // VocaScribe 版本号
-const VOCASCRIBE_VERSION = '1017';
+const VOCASCRIBE_VERSION = '1018';
 const THEME_STORAGE_KEY = 'vocaScribeTheme';
 let draggingElement = null;
 
@@ -1161,7 +1161,7 @@ const ADVANCED_PARAM_CATALOG = {
             label: 'rlang（译文语言标签）',
             type: 'text',
             placeholder: 'zh（默认 zh）',
-            description: '译文语言标签，默认 zh。'
+            description: '译文语言标签，默认 zh。Multi 模板中仅作用于带 [r,tra] 别名的首张译文卡片；其余译文请使用卡片“语言”字段。'
         },
         {
             key: 'lstyle',
@@ -1175,7 +1175,7 @@ const ADVANCED_PARAM_CATALOG = {
             label: 'rstyle（译文样式）',
             type: 'text',
             placeholder: '如：color:#A8C180',
-            description: '译文歌词区域样式。'
+            description: '译文歌词区域样式。Multi 模板中仅作用于首张译文卡片；其余译文请使用卡片“样式”字段。'
         },
         {
             key: 'containerstyle',
@@ -1192,7 +1192,7 @@ const ADVANCED_PARAM_CATALOG = {
             options: [
                 { value: '1', label: '1（启用）' }
             ],
-            description: '声明歌词含 ruby 注音（默认输出 1）；不填写时自动检测。'
+            description: '声明歌词含 ruby 注音（值为 1）。勾选“振假名”时会自动输出，无需重复添加；不填写时模板会尝试自动检测。'
         },
         {
             key: 'override',
@@ -1202,14 +1202,14 @@ const ADVANCED_PARAM_CATALOG = {
             options: [
                 { value: '1', label: '1（抑制默认版权提示）' }
             ],
-            description: '设为 1 时跳过默认版权提示。'
+            description: '设为 1 时跳过默认版权提示；Multi 中仅隐藏模板外壳的版权小字，不参与其他模板的 LDC/ac 提示逻辑。'
         },
         {
             key: 'templatestyles',
             label: 'templatestyles（自定义模板样式）',
             type: 'text',
             placeholder: '<templatestyles src="path/to/styles.css" />',
-            description: '自定义 TemplateStyles，格式如 <templatestyles src="path/to/styles.css" />。'
+            description: '自定义 TemplateStyles，格式如 <templatestyles src="path/to/styles.css" />。仅 LyricsKai/hover 与 LyricsKai/colors/hover 生效；其他模板（含 Roma/hover）不读取该参数。'
         },
         {
             key: 'colors',
@@ -1233,7 +1233,7 @@ const ADVANCED_PARAM_CATALOG = {
             options: [
                 { value: 'on', label: 'on（启用）' }
             ],
-            description: '启用译文中的颜色标记解析。'
+            description: '启用译文中的颜色标记解析。仅 Colors 系有效；Multi 中仅作用于带 tra 别名的首译文，其他译文请使用卡片“解析颜色标记”复选框。'
         },
         {
             key: 'charaBlock',
@@ -1272,7 +1272,7 @@ const ADVANCED_PARAM_CATALOG = {
             label: '自定义参数（自行填写参数名）',
             type: 'text',
             placeholder: '请输入参数值',
-            description: '追加未列出的参数，每项输出一行“|参数名=参数值”；参数名不能以 __ 开头。'
+            description: '追加未列出的参数，每项输出一行“|参数名=参数值”；参数名不能以 __ 开头。请勿填写页面已自动生成的参数（如 original、translated、photrans、fold、name、Multi 版本名/后缀、colorsMode、errMsg 等），冲突时将在校验栏报错并阻止生成。'
         }
     ],
     songbox: [
@@ -1314,6 +1314,26 @@ const ADVANCED_PARAM_CATALOG = {
     ]
 };
 
+const LYRICS_ADVANCED_PARAM_SCOPE = {
+    width: 'all',
+    llang: 'all',
+    rlang: 'all',
+    lstyle: 'all',
+    rstyle: 'all',
+    containerstyle: 'all',
+    hasRuby: 'all',
+    override: 'all',
+    templatestyles: 'hover',
+    colors: 'colors',
+    charas: 'colors',
+    traColors: 'colors',
+    charaBlock: 'colors',
+    chorusName: 'colors',
+    groupName: 'colors',
+    __photransButton: 'all',
+    __custom__: 'all'
+};
+
 let advancedParamItemId = 0;
 const advancedParamState = { intro: [], lyrics: [], songbox: [] };
 const advancedParamModalState = { cardType: null, editingId: null };
@@ -1340,6 +1360,27 @@ function getAdvancedParamValue(cardType, key, fallback) {
     return item ? item.value : fallback;
 }
 
+function getCurrentLyricsTemplateValue() {
+    const select = document.getElementById('lyricsTemplate');
+    return select && select.value ? select.value : 'LyricsKai';
+}
+
+function isAdvancedParamAvailableForBranch(paramKey, templateValue) {
+    const scope = LYRICS_ADVANCED_PARAM_SCOPE[paramKey];
+    if (!scope || scope === 'all') return true;
+    const value = templateValue || getCurrentLyricsTemplateValue();
+    if (scope === 'hover') {
+        return value === 'LyricsKai/hover' || value === 'LyricsKai/colors/hover';
+    }
+    if (scope === 'colors') {
+        return value === 'LyricsKai/colors'
+            || value === 'LyricsKai/colors/hover'
+            || value === 'LyricsKai/multi'
+            || value === 'LyricsKai/colors/multi';
+    }
+    return true;
+}
+
 function renderAdvancedParamsList(cardType) {
     const listIdMap = {
         intro: 'introAdvancedParamsList',
@@ -1349,7 +1390,17 @@ function renderAdvancedParamsList(cardType) {
     const list = document.getElementById(listIdMap[cardType]);
     if (!list) return;
     list.innerHTML = '';
-    (advancedParamState[cardType] || []).forEach(item => {
+    const allItems = advancedParamState[cardType] || [];
+    const currentTemplate = cardType === 'lyrics' ? getCurrentLyricsTemplateValue() : '';
+    const isInactiveForBranch = function (item) {
+        if (cardType !== 'lyrics') return false;
+        const entry = getAdvancedParamEntry(cardType, item.key);
+        return !!(entry && entry.key !== '__custom__' && !isAdvancedParamAvailableForBranch(item.key, currentTemplate));
+    };
+    const activeItems = allItems.filter(item => !isInactiveForBranch(item));
+    const inactiveItems = allItems.filter(item => isInactiveForBranch(item));
+
+    activeItems.forEach(item => {
         const entry = getAdvancedParamEntry(cardType, item.key);
         const isCatalogEntry = entry && entry.key !== '__custom__';
         const label = isCatalogEntry ? entry.label : item.key;
@@ -1383,6 +1434,41 @@ function renderAdvancedParamsList(cardType) {
         row.appendChild(removeBtn);
         list.appendChild(row);
     });
+
+    if (cardType === 'lyrics') {
+        const hint = document.getElementById('lyricsAdvancedParamsScopeHint');
+        if (hint) {
+            const catalogEntries = getAdvancedParamCatalog('lyrics').filter(entry => entry.key !== '__custom__');
+            const availableEntries = catalogEntries.filter(entry => isAdvancedParamAvailableForBranch(entry.key, currentTemplate));
+            hint.innerHTML = '';
+            const summary = document.createElement('span');
+            summary.textContent = `当前分支可选高级参数 ${availableEntries.length} 项（目录共 ${catalogEntries.length} 项，另有自定义参数入口）；已选 ${allItems.length} 项，其中当前分支生效 ${activeItems.length} 项。`;
+            hint.appendChild(summary);
+            if (inactiveItems.length > 0) {
+                const hiddenInfo = document.createElement('span');
+                hiddenInfo.textContent = ` 另有 ${inactiveItems.length} 项不适用于当前分支，已暂存隐藏（${inactiveItems.map(item => item.key).join('、')}）；切回对应分支后自动恢复。`;
+                hint.appendChild(hiddenInfo);
+                const clearBtn = document.createElement('button');
+                clearBtn.type = 'button';
+                clearBtn.className = 'btn btn-small btn-outline advanced-param-clear-inactive';
+                clearBtn.textContent = '移除不适用参数';
+                clearBtn.addEventListener('click', removeInactiveLyricsAdvancedParams);
+                hint.appendChild(clearBtn);
+            }
+            hint.style.display = 'block';
+        }
+        updateLyricsValidation();
+    }
+}
+
+function removeInactiveLyricsAdvancedParams() {
+    const currentTemplate = getCurrentLyricsTemplateValue();
+    advancedParamState.lyrics = (advancedParamState.lyrics || []).filter(item => {
+        const entry = getAdvancedParamEntry('lyrics', item.key);
+        const isCatalogEntry = entry && entry.key !== '__custom__';
+        return !isCatalogEntry || isAdvancedParamAvailableForBranch(item.key, currentTemplate);
+    });
+    renderAdvancedParamsList('lyrics');
 }
 
 function loadAdvancedParams(cardType, items) {
@@ -1451,25 +1537,36 @@ function openAdvancedParamModal(cardType, itemId) {
     title.textContent = itemId !== undefined ? '编辑高级参数' : '添加高级参数';
     const select = document.getElementById('advancedParamSelect');
     select.innerHTML = '';
+    const editingItem = itemId !== undefined
+        ? (advancedParamState[cardType] || []).find(i => String(i.id) === String(itemId))
+        : null;
+    const currentTemplateValue = getCurrentLyricsTemplateValue();
     getAdvancedParamCatalog(cardType).forEach(entry => {
+        const isCustomEntry = entry.key === '__custom__';
+        const editingThisEntry = editingItem && entry.key !== '__custom__' && editingItem.key === entry.key;
+        if (cardType === 'lyrics' && !isCustomEntry && !editingThisEntry
+            && !isAdvancedParamAvailableForBranch(entry.key, currentTemplateValue)) {
+            return;
+        }
         const opt = document.createElement('option');
         opt.value = entry.key;
-        opt.textContent = entry.label;
+        opt.textContent = entry.label + (editingThisEntry && !isAdvancedParamAvailableForBranch(entry.key, currentTemplateValue)
+            ? '（当前分支不生效）'
+            : '');
         select.appendChild(opt);
     });
     const customKeyInput = document.getElementById('advancedParamCustomKey');
     customKeyInput.value = '';
     if (itemId !== undefined) {
-        const item = (advancedParamState[cardType] || []).find(i => String(i.id) === String(itemId));
-        if (item) {
-            const entry = getAdvancedParamEntry(cardType, item.key);
+        if (editingItem) {
+            const entry = getAdvancedParamEntry(cardType, editingItem.key);
             if (entry && entry.key !== '__custom__') {
                 select.value = entry.key;
-                handleAdvancedParamSelectChange(item.value);
+                handleAdvancedParamSelectChange(editingItem.value);
             } else {
                 select.value = '__custom__';
-                customKeyInput.value = item.key;
-                handleAdvancedParamSelectChange(item.value);
+                customKeyInput.value = editingItem.key;
+                handleAdvancedParamSelectChange(editingItem.value);
             }
         } else {
             select.selectedIndex = 0;
@@ -1504,6 +1601,21 @@ function saveAdvancedParam() {
         if (key.startsWith('__')) {
             showToast('自定义参数名不能以 __ 开头！', 'error');
             return;
+        }
+    }
+    if (cardType === 'lyrics') {
+        const editingIdForCheck = advancedParamModalState.editingId;
+        if (key === 'colorsMode') {
+            showToast('colorsMode 请在 Multi 区域使用“启用多歌手颜色解析”开关，或使用 Colors+Multi 组合。', 'error');
+            return;
+        }
+        if (editingIdForCheck === null) {
+            const catalogEntry = getAdvancedParamEntry('lyrics', key);
+            if (catalogEntry && catalogEntry.key !== '__custom__'
+                && !isAdvancedParamAvailableForBranch(key, getCurrentLyricsTemplateValue())) {
+                showToast('该参数在当前 LyricsKai 分支中不生效，请切换分支后再添加。', 'error');
+                return;
+            }
         }
     }
     const entry = getAdvancedParamEntry(cardType, rawKey);
@@ -2613,12 +2725,44 @@ function isLyricsMultiTemplateValue(value) {
     return value === 'LyricsKai/multi' || value === 'LyricsKai/colors/multi';
 }
 
+function isLyricsColorsMultiTemplateValue(value) {
+    return value === 'LyricsKai/colors/multi';
+}
+
+function isRomaLyricsTemplateValue(value) {
+    return value === 'LyricsKai/Roma' || value === 'LyricsKai/Roma/hover';
+}
+
+function isHoverLyricsTemplateValue(value) {
+    return value === 'LyricsKai/hover' || value === 'LyricsKai/colors/hover' || value === 'LyricsKai/Roma/hover';
+}
+
+function isColorsLyricsTemplateValue(value) {
+    return value === 'LyricsKai/colors'
+        || value === 'LyricsKai/colors/hover'
+        || value === 'LyricsKai/multi'
+        || value === 'LyricsKai/colors/multi';
+}
+
+function isLyricsParamOutOfScope(key, templateValue) {
+    const value = templateValue || getCurrentLyricsTemplateValue();
+    const isMulti = isLyricsMultiTemplateValue(value);
+    const isRoma = isRomaLyricsTemplateValue(value);
+    const isHoverStyle = value === 'LyricsKai/hover' || value === 'LyricsKai/colors/hover';
+    if (key === 'author') return true;
+    if (key === 'templatestyles') return !isHoverStyle;
+    if (key === 'colorsMode') return !isMulti;
+    if (key === 'errMsg') return !isMulti;
+    if (key === 'photrans' || key === 'fold' || key === 'name') return !isRoma || isMulti;
+    return false;
+}
+
 function syncLyricsTemplateBranchButtons() {
     const select = document.getElementById('lyricsTemplate');
     const value = select ? select.value : 'LyricsKai';
     const colorsActive = value === 'LyricsKai/colors' || value === 'LyricsKai/colors/hover' || value === 'LyricsKai/colors/multi';
-    const hoverActive = value === 'LyricsKai/hover' || value === 'LyricsKai/colors/hover';
-    const romaActive = value === 'LyricsKai/Roma';
+    const hoverActive = isHoverLyricsTemplateValue(value);
+    const romaActive = isRomaLyricsTemplateValue(value);
     const multiActive = isLyricsMultiTemplateValue(value);
     const applyButton = function (id, active) {
         const button = document.getElementById(id);
@@ -2637,8 +2781,8 @@ function toggleLyricsBranch(branch) {
     if (!select) return;
     const value = select.value || 'LyricsKai';
     let colorsActive = value === 'LyricsKai/colors' || value === 'LyricsKai/colors/hover' || value === 'LyricsKai/colors/multi';
-    let hoverActive = value === 'LyricsKai/hover' || value === 'LyricsKai/colors/hover';
-    let romaActive = value === 'LyricsKai/Roma';
+    let hoverActive = isHoverLyricsTemplateValue(value);
+    let romaActive = isRomaLyricsTemplateValue(value);
     let multiActive = isLyricsMultiTemplateValue(value);
     if (branch === 'colors') {
         colorsActive = !colorsActive;
@@ -2646,7 +2790,6 @@ function toggleLyricsBranch(branch) {
     } else if (branch === 'hover') {
         hoverActive = !hoverActive;
         if (hoverActive) {
-            romaActive = false;
             multiActive = false;
         }
     } else if (branch === 'roma') {
@@ -2655,7 +2798,6 @@ function toggleLyricsBranch(branch) {
         } else {
             romaActive = true;
             colorsActive = false;
-            hoverActive = false;
             multiActive = false;
         }
     } else if (branch === 'multi') {
@@ -2669,7 +2811,7 @@ function toggleLyricsBranch(branch) {
     }
     let nextValue = 'LyricsKai';
     if (romaActive) {
-        nextValue = 'LyricsKai/Roma';
+        nextValue = hoverActive ? 'LyricsKai/Roma/hover' : 'LyricsKai/Roma';
     } else if (multiActive) {
         nextValue = colorsActive ? 'LyricsKai/colors/multi' : 'LyricsKai/multi';
     } else if (colorsActive && hoverActive) {
@@ -2678,6 +2820,15 @@ function toggleLyricsBranch(branch) {
         nextValue = 'LyricsKai/colors';
     } else if (hoverActive) {
         nextValue = 'LyricsKai/hover';
+    }
+    if (nextValue === 'LyricsKai/colors/multi' && value !== 'LyricsKai/colors/multi') {
+        getLyricsMultiCards().forEach(card => {
+            const colorsCheckbox = card.querySelector('[data-field="colors"]');
+            if (colorsCheckbox) colorsCheckbox.checked = true;
+        });
+    } else if (value === 'LyricsKai/colors/multi' && nextValue !== 'LyricsKai/colors/multi') {
+        const colorModeCheckbox = document.getElementById('lyricsMultiColorMode');
+        if (colorModeCheckbox) colorModeCheckbox.checked = false;
     }
     select.value = nextValue;
     toggleLyricsTemplateOptions();
@@ -2692,10 +2843,18 @@ function getLyricsMultiCards() {
     return list ? [...list.querySelectorAll('.lyrics-multi-item')] : [];
 }
 
+const LYRICS_MULTI_RESERVED_VERSION_NAMES = new Set([
+    'original', 'width', 'containerstyle', 'llang', 'rlang', 'lstyle', 'rstyle',
+    'colors', 'charas', 'colorsMode', 'charaBlock', 'chorusName', 'groupName', 'traColors',
+    'hasRuby', 'override', 'author', 'templatestyles', 'photrans', 'fold', 'name', 'errMsg'
+]);
+
 function getLyricsMultiVersionsData() {
     return getLyricsMultiCards().map(card => ({
         name: (card.querySelector('[data-field="name"]')?.value || '').trim(),
         lang: (card.querySelector('[data-field="lang"]')?.value || '').trim(),
+        style: (card.querySelector('[data-field="style"]')?.value || '').trim(),
+        colors: !!card.querySelector('[data-field="colors"]')?.checked,
         content: card._lyricsContent || ''
     }));
 }
@@ -2707,10 +2866,17 @@ function getNextLyricsMultiVersionName() {
     return `译文${index}`;
 }
 
+function sanitizeLyricsMultiVersionName(rawName) {
+    return String(rawName === undefined || rawName === null ? '' : rawName)
+        .trim()
+        .replace(/[\[\]|=]/g, '')
+        .replace(/\r?\n/g, ' ');
+}
+
 function getSafeLyricsMultiVersionNames(versions) {
-    const used = new Set(['original']);
+    const used = new Set(LYRICS_MULTI_RESERVED_VERSION_NAMES);
     return (versions || []).map((version, index) => {
-        let name = String(version && version.name ? version.name : '').trim().replace(/[\[\]|]/g, '').replace(/\r?\n/g, ' ');
+        let name = sanitizeLyricsMultiVersionName(version && version.name ? version.name : '');
         if (!name) {
             let suffixIndex = 1;
             do {
@@ -2730,12 +2896,62 @@ function getSafeLyricsMultiVersionNames(versions) {
     });
 }
 
+function isLyricsMultiColorModeEnabled(templateValue) {
+    const value = templateValue || getCurrentLyricsTemplateValue();
+    if (isLyricsColorsMultiTemplateValue(value)) return true;
+    const checkbox = document.getElementById('lyricsMultiColorMode');
+    return !!(checkbox && checkbox.checked);
+}
+
+function syncLyricsMultiColorModeUI(templateValue) {
+    const checkbox = document.getElementById('lyricsMultiColorMode');
+    if (!checkbox) return;
+    const isColorsMulti = isLyricsColorsMultiTemplateValue(templateValue);
+    if (isColorsMulti) {
+        checkbox.checked = true;
+        checkbox.disabled = true;
+        checkbox.dataset.locked = '1';
+        const label = document.getElementById('lyricsMultiColorModeLabel');
+        if (label) label.title = 'Colors+Multi 组合会自动开启 colorsMode=on；如需逐卡关闭颜色解析，请取消对应卡片的“解析颜色标记”。';
+    } else {
+        checkbox.disabled = false;
+        checkbox.dataset.locked = '0';
+        const label = document.getElementById('lyricsMultiColorModeLabel');
+        if (label) label.title = '';
+    }
+}
+
+function onLyricsMultiColorModeChange() {
+    const checkbox = document.getElementById('lyricsMultiColorMode');
+    if (checkbox && checkbox.checked) {
+        getLyricsMultiCards().forEach(card => {
+            const cardColors = card.querySelector('[data-field="colors"]');
+            if (cardColors) cardColors.checked = true;
+        });
+    }
+    updateLyricsLineCount();
+}
+
+function handleLyricsMultiCardColorsChange(checkbox) {
+    if (!checkbox || !checkbox.checked) {
+        updateLyricsValidation();
+        return;
+    }
+    const select = document.getElementById('lyricsTemplate');
+    if (isLyricsColorsMultiTemplateValue(select ? select.value : '')) return;
+    const globalCheckbox = document.getElementById('lyricsMultiColorMode');
+    if (globalCheckbox && !globalCheckbox.checked) {
+        globalCheckbox.checked = true;
+    }
+    updateLyricsValidation();
+}
+
 function updateLyricsMultiCardLineCount(card) {
     if (!card) return;
     const span = card.querySelector('.lyrics-multi-line-count');
     if (!span) return;
     const content = card._lyricsContent || '';
-    const count = content.trim() ? content.trim().split(/\r?\n/).length : 0;
+    const count = countLyricsLines(content);
     span.textContent = `(${count}行)`;
 }
 
@@ -2812,25 +3028,44 @@ function addLyricsMultiVersion(data = {}) {
     const hasName = data && data.name !== undefined && data.name !== null;
     const versionName = hasName ? String(data.name) : getNextLyricsMultiVersionName();
     const versionLang = data && data.lang !== undefined && data.lang !== null ? String(data.lang) : '';
+    const versionStyle = data && data.style !== undefined && data.style !== null ? String(data.style) : '';
+    const versionColors = data && data.colors !== undefined && data.colors !== null
+        ? !!data.colors
+        : isLyricsMultiColorModeEnabled();
     const versionContent = data && data.content !== undefined && data.content !== null ? String(data.content) : '';
     const item = document.createElement('div');
     item.className = 'lyrics-multi-item';
     item.draggable = true;
     item.dataset.itemId = String(itemId);
     item.innerHTML = `
-        <span class="drag-handle">☰</span>
-        <input type="text" class="lyrics-multi-name" data-field="name" placeholder="译文名称" aria-label="译文名称">
-        <input type="text" class="lyrics-multi-lang" data-field="lang" placeholder="语言" aria-label="语言标签" title="可选语言标签，如 zh、en、ja">
-        <span class="lyrics-multi-line-count line-count"></span>
-        <div class="lyrics-multi-actions">
-            <button type="button" class="btn btn-small btn-outline lyrics-multi-edit-btn" onclick="openLyricsMultiVersionEditor(${itemId})">编辑</button>
-            <button type="button" class="btn-remove lyrics-multi-remove-btn" title="删除" aria-label="删除" onclick="removeLyricsMultiVersion(${itemId})">×</button>
+        <div class="lyrics-multi-main-row">
+            <span class="drag-handle">☰</span>
+            <input type="text" class="lyrics-multi-name" data-field="name" placeholder="译文名称" aria-label="译文名称">
+            <input type="text" class="lyrics-multi-lang" data-field="lang" placeholder="语言" aria-label="语言标签" title="可选语言标签；留空时译文默认 zh">
+            <span class="lyrics-multi-line-count line-count"></span>
+            <div class="lyrics-multi-actions">
+                <button type="button" class="btn btn-small btn-outline lyrics-multi-edit-btn" onclick="openLyricsMultiVersionEditor(${itemId})">编辑</button>
+                <button type="button" class="btn-remove lyrics-multi-remove-btn" title="删除" aria-label="删除" onclick="removeLyricsMultiVersion(${itemId})">×</button>
+            </div>
+        </div>
+        <div class="lyrics-multi-extra-row">
+            <input type="text" class="lyrics-multi-style" data-field="style" placeholder="样式（可选，如 color:#e00）" aria-label="译文样式">
+            <label class="checkbox-label lyrics-multi-colors-label" title="开启 colorsMode 后，解析该译文中的 @n 等颜色标记">
+                <input type="checkbox" data-field="colors">
+                <span>解析颜色标记</span>
+            </label>
         </div>
     `;
     item._lyricsContent = versionContent;
     item.querySelector('[data-field="name"]').value = versionName;
     item.querySelector('[data-field="lang"]').value = versionLang;
+    item.querySelector('[data-field="style"]').value = versionStyle;
+    const colorsCheckbox = item.querySelector('[data-field="colors"]');
+    colorsCheckbox.checked = versionColors;
     item.querySelector('[data-field="name"]').addEventListener('input', updateLyricsLineCount);
+    colorsCheckbox.addEventListener('change', function () {
+        handleLyricsMultiCardColorsChange(this);
+    });
     item.addEventListener('dragstart', handleLyricsMultiDragStart);
     item.addEventListener('dragend', handleLyricsMultiDragEnd);
     item.addEventListener('dragover', handleLyricsMultiDragOver);
@@ -2872,6 +3107,8 @@ function restoreLyricsMultiVersions(versions) {
             addLyricsMultiVersion({
                 name: version.name !== undefined ? version.name : undefined,
                 lang: version.lang || '',
+                style: version.style || '',
+                colors: version.colors !== undefined ? version.colors : undefined,
                 content: version.content || ''
             });
         }
@@ -2888,9 +3125,10 @@ function clearLyricsMultiVersions() {
 function toggleLyricsTemplateOptions() {
     const select = document.getElementById('lyricsTemplate');
     const value = select ? select.value : 'LyricsKai';
+    const isRoma = isRomaLyricsTemplateValue(value);
     const group = document.getElementById('lyricsRomaGroup');
     if (group) {
-        group.style.display = value === 'LyricsKai/Roma' ? 'block' : 'none';
+        group.style.display = isRoma ? 'block' : 'none';
     }
     const isMulti = isLyricsMultiTemplateValue(value);
     const list = getLyricsMultiList();
@@ -2915,8 +3153,12 @@ function toggleLyricsTemplateOptions() {
     }
     lyricsMultiModeActive = isMulti;
     lyricsMultiModeInitialized = true;
+    syncLyricsMultiColorModeUI(value);
     updateLyricsMultiModeUI(isMulti);
+    updateLyricsFuriganaAvailability(value);
     syncLyricsTemplateBranchButtons();
+    updateLyricsBranchSyntaxHint(value);
+    renderAdvancedParamsList('lyrics');
     updateLyricsLineCount();
 }
 
@@ -4445,6 +4687,253 @@ function syncFormUI() {
     updateLyricsLineCount();
 }
 
+function getRawLyricsValue(id) {
+    const el = document.getElementById(id);
+    return el ? el.value : '';
+}
+
+function normalizeLyricsText(text) {
+    return String(text === undefined || text === null ? '' : text).replace(/\r\n?/g, '\n');
+}
+
+function trimTrailingLyricsBlankLines(text) {
+    return trimTrailingBlankLines(normalizeLyricsText(text));
+}
+
+function countLyricsLines(text) {
+    const normalized = trimTrailingLyricsBlankLines(text);
+    return normalized === '' ? 0 : normalized.split('\n').length;
+}
+
+function isLyricsFuriganaEffective(templateValue) {
+    const checkbox = document.getElementById('useFurigana');
+    return !!(checkbox && checkbox.checked) && !isRomaLyricsTemplateValue(templateValue);
+}
+
+function updateLyricsFuriganaAvailability(templateValue) {
+    const checkbox = document.getElementById('useFurigana');
+    const label = document.getElementById('furiganaLabel');
+    const isRoma = isRomaLyricsTemplateValue(templateValue);
+    if (checkbox) checkbox.disabled = isRoma;
+    if (label) {
+        label.classList.toggle('disabled', isRoma);
+        label.title = isRoma
+            ? 'Roma / Roma-hover 模板通过 photrans 自动生成 ruby，不能同时使用振假名（勾选将被忽略）'
+            : '';
+    }
+}
+
+function updateLyricsBranchSyntaxHint(templateValue) {
+    const hint = document.getElementById('lyricsBranchSyntaxHint');
+    if (!hint) return;
+    const value = templateValue || getCurrentLyricsTemplateValue();
+    const parts = [];
+    if (isColorsLyricsTemplateValue(value)) {
+        parts.push('<strong>颜色标记：</strong><code>@1</code>、<code>@2</code>… 或 <code>@[别名]</code> 从标记处生效到行尾或下一个 <code>@</code>；字面 <code>@</code>、<code>$</code>、数字或 <code>[</code> 前加 <code>$</code> 转义；渐变函数（lg/rg/rlg/rrg/co/rb）方向参数不加 <code>to</code>。');
+        if (isLyricsMultiTemplateValue(value)) {
+            parts.push('Multi 的颜色解析需要开启“启用多歌手颜色解析”（Colors+Multi 自动开启），并在对应译文卡片勾选“解析颜色标记”。');
+        }
+    }
+    if (isHoverLyricsTemplateValue(value)) {
+        parts.push('<strong>悬停标记：</strong><code>#HoverWithNextLine</code> 使本行与下一行一同高亮，<code>#NoHover</code> 取消本行高亮；原文与译文对应行需保持一致。');
+    }
+    if (isRomaLyricsTemplateValue(value)) {
+        parts.push('<strong>Roma：</strong>罗马字歌词必须与原文逐行对应（空行也需保留占位）；设置 <code>name</code> 时需启用 Roma 折叠按钮。');
+    }
+    if (!parts.length) {
+        hint.style.display = 'none';
+        hint.innerHTML = '';
+        return;
+    }
+    hint.style.display = 'block';
+    hint.innerHTML = parts.join('<br>');
+}
+
+function getLyricsHoverMarkerSignature(line) {
+    const text = line || '';
+    return (text.includes('#NoHover') ? 'N' : '') + (text.includes('#HoverWithNextLine') ? 'H' : '');
+}
+
+function updateLyricsHoverMarkerWarning(templateValue, originalText, translatedText) {
+    const box = document.getElementById('lyricsHoverWarning');
+    const textEl = document.getElementById('lyricsHoverWarningText');
+    if (!box || !textEl) return;
+    if (!isHoverLyricsTemplateValue(templateValue)) {
+        box.style.display = 'none';
+        textEl.textContent = '';
+        return;
+    }
+    const original = trimTrailingLyricsBlankLines(originalText);
+    const translated = trimTrailingLyricsBlankLines(translatedText);
+    if (!original || !translated) {
+        box.style.display = 'none';
+        textEl.textContent = '';
+        return;
+    }
+    const originalLines = original.split('\n');
+    const translatedLines = translated.split('\n');
+    const commonLength = Math.min(originalLines.length, translatedLines.length);
+    const mismatches = [];
+    for (let i = 0; i < commonLength; i++) {
+        if (getLyricsHoverMarkerSignature(originalLines[i]) !== getLyricsHoverMarkerSignature(translatedLines[i])) {
+            mismatches.push(i + 1);
+        }
+    }
+    if (!mismatches.length) {
+        box.style.display = 'none';
+        textEl.textContent = '';
+        return;
+    }
+    const lineList = mismatches.slice(0, 8).join('、') + (mismatches.length > 8 ? ' 等' : '');
+    box.style.display = 'flex';
+    textEl.textContent = `悬停标记不一致：原文与译文第 ${lineList} 行的 #HoverWithNextLine / #NoHover 标记不同，可能导致行分组错位。`;
+}
+
+function updateLyricsValidation() {
+    const box = document.getElementById('lyricsValidationWarning');
+    const textEl = document.getElementById('lyricsValidationWarningText');
+    if (!box || !textEl) return;
+    const issues = getLyricsValidationIssues();
+    const parts = [];
+    issues.errors.forEach(msg => parts.push(`错误：${msg}`));
+    issues.warnings.forEach(msg => parts.push(`提示：${msg}`));
+    if (!parts.length) {
+        box.style.display = 'none';
+        textEl.textContent = '';
+        return;
+    }
+    box.style.display = 'flex';
+    box.classList.toggle('validation-warning-only', issues.errors.length === 0);
+    textEl.textContent = parts.join('；');
+}
+
+function getLyricsValidationIssues() {
+    const template = getCurrentLyricsTemplateValue();
+    const isMulti = isLyricsMultiTemplateValue(template);
+    const isRoma = isRomaLyricsTemplateValue(template);
+    const errors = [];
+    const warnings = [];
+    const pushError = msg => { if (msg && !errors.includes(msg)) errors.push(msg); };
+    const pushWarning = msg => { if (msg && !warnings.includes(msg)) warnings.push(msg); };
+    const advParams = getAdvancedParamsData('lyrics').filter(param => !param.key.startsWith('__'));
+    const advMap = {};
+    advParams.forEach(param => { advMap[param.key] = param.value; });
+
+    const originalRaw = getRawLyricsValue('lyricsOriginal');
+    const photransRaw = getRawLyricsValue('lyricsPhotrans');
+    const originalCount = countLyricsLines(originalRaw);
+    const photransCount = countLyricsLines(photransRaw);
+
+    if (template === 'LyricsKai/colors/hover' && !String(advMap.colors || '').trim()) {
+        pushError('LyricsKai/colors/hover 模板需要填写 colors 参数（在歌词高级参数中），否则会触发模板维护提示。');
+    }
+
+    if (isRoma) {
+        if (originalCount > 0 && photransCount === 0) {
+            pushError('Roma 模板必须填写与原文逐行对应的罗马字歌词（photrans）。');
+        } else if (originalCount > 0 && photransCount > 0 && photransCount !== originalCount) {
+            pushError(`罗马字歌词（${photransCount}行）必须与原文（${originalCount}行）逐行一致（包括空行占位）。`);
+        }
+        const furiganaCheckbox = document.getElementById('useFurigana');
+        if (furiganaCheckbox && furiganaCheckbox.checked) {
+            pushWarning('Roma 模板会自动生成 ruby 注音，已忽略“振假名”勾选。');
+        }
+        const romaName = getRawLyricsValue('lyricsRomaName').trim();
+        const romaButtonEnabled = !!document.getElementById('lyricsRomaButtonEnabled')?.checked;
+        if (romaName && !romaButtonEnabled) {
+            pushError('设置了 Roma 折叠标签名称（name）时，需要同时勾选“输出 Roma 折叠按钮”。');
+        }
+    }
+
+    const reservedKeys = new Set();
+    if (isMulti) {
+        reservedKeys.add('original');
+        reservedKeys.add('colorsMode');
+        reservedKeys.add('errMsg');
+        const versions = getLyricsMultiVersionsData();
+        const safeNames = getSafeLyricsMultiVersionNames(versions);
+        safeNames.forEach(name => {
+            reservedKeys.add(name);
+            reservedKeys.add(`${name}lang`);
+            reservedKeys.add(`${name}style`);
+            reservedKeys.add(`${name}Colors`);
+        });
+    } else {
+        reservedKeys.add('original');
+        reservedKeys.add('translated');
+        if (isRoma) {
+            reservedKeys.add('photrans');
+            reservedKeys.add('fold');
+            reservedKeys.add('name');
+        }
+    }
+
+    advParams.forEach(param => {
+        const key = param.key;
+        if (isMulti && key === 'colorsMode') {
+            pushError('高级参数“colorsMode”与 Multi 颜色解析开关冲突，请使用“启用多歌手颜色解析”复选框或 Colors+Multi 分支。');
+            return;
+        }
+        if (isMulti && key === 'errMsg') {
+            pushError('高级参数“errMsg”与 Multi 调试开关冲突，请使用“不显示模板错误提示”复选框。');
+            return;
+        }
+        if (reservedKeys.has(key)) {
+            pushError(`高级参数“${key}”与页面自动生成的参数冲突，请移除该高级参数并使用对应的专用控件。`);
+            return;
+        }
+        if (!isMulti && key === 'colorsMode') {
+            pushError('colorsMode 仅 Multi 模板有效（Colors+Multi 会自动开启），非 Multi 模板不支持且会意外影响 hasRuby 检测。');
+            return;
+        }
+        if (key === 'author') {
+            pushWarning('author 为模板文档遗留项，当前模块源码不读取，不会生效。');
+            return;
+        }
+        if (key === 'templatestyles' && template !== 'LyricsKai/hover' && template !== 'LyricsKai/colors/hover') {
+            pushWarning('templatestyles 仅对 LyricsKai/hover 与 LyricsKai/colors/hover 生效，当前模板已忽略该参数。');
+            return;
+        }
+        if (isMulti && ['photrans', 'fold', 'name'].includes(key)) {
+            pushWarning(`参数“${key}”不适用于 Multi 模板，已忽略。`);
+            return;
+        }
+        if (!isRoma && ['photrans', 'fold', 'name'].includes(key)) {
+            pushWarning(`参数“${key}”仅 Roma / Roma-hover 模板支持，当前模板已忽略。`);
+            return;
+        }
+        const entry = getAdvancedParamEntry('lyrics', key);
+        if (entry && entry.key !== '__custom__' && !isAdvancedParamAvailableForBranch(key, template)) {
+            pushWarning(`高级参数“${key}”在当前模板中不生效，已忽略。`);
+        }
+    });
+
+    if (isMulti) {
+        const versions = getLyricsMultiVersionsData();
+        const safeNames = getSafeLyricsMultiVersionNames(versions);
+        versions.forEach((version, index) => {
+            const rawName = String(version.name || '').trim();
+            const safeName = safeNames[index];
+            if (rawName !== safeName) {
+                if (!rawName) {
+                    pushWarning(`第 ${index + 1} 张译文未命名，已自动使用“${safeName}”。`);
+                } else {
+                    pushWarning(`译文名称“${rawName}”已自动规范为“${safeName}”（非法字符、保留名称或重名）。`);
+                }
+            }
+        });
+        const colorModeEnabled = isLyricsMultiColorModeEnabled(template);
+        if (colorModeEnabled && !String(advMap.colors || '').trim()) {
+            pushWarning('已开启多歌手颜色解析但未填写 colors 参数，@n 等颜色标记可能不会生效。');
+        }
+        if (!colorModeEnabled && versions.some(version => version.colors)) {
+            pushWarning('有译文卡片勾选了“解析颜色标记”，但未开启“启用多歌手颜色解析”，颜色标记不会生效。');
+        }
+    }
+
+    return { errors, warnings };
+}
+
 function updateLyricsLineCount() {
     const originalEl = document.getElementById('lyricsOriginal');
     const translatedEl = document.getElementById('lyricsTranslated');
@@ -4455,10 +4944,9 @@ function updateLyricsLineCount() {
     const photrans = photransEl ? photransEl.value : '';
     const templateValue = templateEl ? templateEl.value : 'LyricsKai';
     const isMulti = isLyricsMultiTemplateValue(templateValue);
-    const countLines = text => text.trim() ? text.trim().split(/\r?\n/).length : 0;
-    const originalLines = countLines(original);
-    const translatedLines = countLines(translated);
-    const photransLines = countLines(photrans);
+    const originalLines = countLyricsLines(original);
+    const translatedLines = countLyricsLines(translated);
+    const photransLines = countLyricsLines(photrans);
 
     const originalCountEl = document.getElementById('originalLineCount');
     const translatedCountEl = document.getElementById('translatedLineCount');
@@ -4480,15 +4968,22 @@ function updateLyricsLineCount() {
     if (translatedCountEl) {
         translatedCountEl.textContent = !isMulti && translatedLines > 0 ? `(${translatedLines}行)` : '';
     }
-    if (photransCountEl) photransCountEl.textContent = photransLines > 0 ? `(${photransLines}行)` : '';
+    const isRoma = isRomaLyricsTemplateValue(templateValue);
+    if (photransCountEl) {
+        if (isRoma && originalLines > 0 && photransLines === 0) {
+            photransCountEl.textContent = '(0行)';
+            photransCountEl.classList.add('error');
+        } else {
+            photransCountEl.textContent = photransLines > 0 ? `(${photransLines}行)` : '';
+        }
+    }
 
-    const isRoma = templateValue === 'LyricsKai/Roma';
     const counts = [];
     if (originalLines > 0) counts.push({ label: '原文', count: originalLines, el: originalCountEl });
     if (isMulti) {
         multiCards.forEach((card, index) => {
             const content = card._lyricsContent || '';
-            const lines = countLines(content);
+            const lines = countLyricsLines(content);
             if (lines > 0) {
                 const nameInput = card.querySelector('[data-field="name"]');
                 const label = (nameInput && nameInput.value.trim()) || `译文${index + 1}`;
@@ -4508,6 +5003,9 @@ function updateLyricsLineCount() {
     } else if (warningBox) {
         warningBox.style.display = 'none';
     }
+
+    updateLyricsHoverMarkerWarning(templateValue, original, translated);
+    updateLyricsValidation();
 }
 
 function getFormValue(id) {
@@ -6158,6 +6656,13 @@ function initLyricsEditors() {
             assistModal.checked = assistMain.checked;
         });
     }
+    ['lyricsRomaName', 'lyricsRomaFold', 'lyricsRomaButtonEnabled', 'lyricsRomaButtonOmitPhotrans',
+        'lyricsMultiColorMode', 'lyricsMultiErrMsgOff', 'useFurigana'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('input', updateLyricsValidation);
+        el.addEventListener('change', updateLyricsValidation);
+    });
 
     document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape') return;
@@ -6330,9 +6835,9 @@ function generateWikiText() {
     const translatorIsUser = getCheckboxValue('translatorIsUser');
     const translationSource = getFormValue('translationSource');
     const translationSourceName = getFormValue('translationSourceName');
-    const lyricsOriginal = getFormValue('lyricsOriginal');
-    const lyricsTranslated = getFormValue('lyricsTranslated');
-    const lyricsPhotrans = getFormValue('lyricsPhotrans');
+    const lyricsOriginal = trimTrailingLyricsBlankLines(getRawLyricsValue('lyricsOriginal'));
+    const lyricsTranslated = trimTrailingLyricsBlankLines(getRawLyricsValue('lyricsTranslated'));
+    const lyricsPhotrans = trimTrailingLyricsBlankLines(getRawLyricsValue('lyricsPhotrans'));
     const lyricsRestoreBK = getCheckboxValue('lyricsRestoreBK');
     const lyricsTemplate = getFormValue('lyricsTemplate') || 'LyricsKai';
     const lyricsMultiVersions = getLyricsMultiVersionsData();
@@ -6422,6 +6927,13 @@ function generateWikiText() {
     const useNiconico = !isAlbumSong && hasNiconico;
     const useBilibili = !isAlbumSong && hasBilibili;
     const useYouTube = !isAlbumSong && hasYouTube;
+
+    const lyricsIssues = getLyricsValidationIssues();
+    if (lyricsIssues.errors.length) {
+        updateLyricsValidation();
+        showToast(lyricsIssues.errors[0], 'error');
+        return;
+    }
 
     let wikiText = '';
 
@@ -6943,8 +7455,25 @@ ${leadFirstParagraph}
     }
 
     const isMultiLyrics = isLyricsMultiTemplateValue(lyricsTemplate);
-    const isColorsMultiLyrics = lyricsTemplate === 'LyricsKai/colors/multi';
+    const isColorsMultiLyrics = isLyricsColorsMultiTemplateValue(lyricsTemplate);
+    const isRomaLyrics = isRomaLyricsTemplateValue(lyricsTemplate);
+    const lyricsUseFurigana = useFurigana && !isRomaLyrics;
+    const getEmittedLyricsParams = () => lyricsTemplateParams.filter(param => {
+        if (isLyricsParamOutOfScope(param.key, lyricsTemplate)) return false;
+        const entry = getAdvancedParamEntry('lyrics', param.key);
+        if (entry && entry.key !== '__custom__' && !isAdvancedParamAvailableForBranch(param.key, lyricsTemplate)) {
+            return false;
+        }
+        return true;
+    });
+    const emittedLyricsParams = getEmittedLyricsParams();
+    if (lyricsUseFurigana && !emittedLyricsParams.some(param => param.key === 'hasRuby')) {
+        emittedLyricsParams.push({ key: 'hasRuby', value: '1' });
+    }
+
     if (isMultiLyrics) {
+        const multiColorMode = isColorsMultiLyrics || !!document.getElementById('lyricsMultiColorMode')?.checked;
+        const multiErrMsgOff = !!document.getElementById('lyricsMultiErrMsgOff')?.checked;
         const safeVersionNames = getSafeLyricsMultiVersionNames(lyricsMultiVersions);
         const versionDefinitions = ['original[l]'];
         lyricsMultiVersions.forEach((version, index) => {
@@ -6953,35 +7482,43 @@ ${leadFirstParagraph}
         });
         wikiText += `{{LyricsKai/multi\n`;
         wikiText += `|${versionDefinitions.join('|')}\n`;
-        lyricsTemplateParams.forEach(param => {
-            if (isColorsMultiLyrics && param.key === 'colorsMode') return;
+        emittedLyricsParams.forEach(param => {
+            if (param.key === 'colorsMode' || param.key === 'errMsg') return;
             wikiText += `|${param.key}=${param.value}\n`;
         });
-        if (isColorsMultiLyrics) {
+        if (multiColorMode) {
             wikiText += `|colorsMode=on\n`;
+        }
+        if (multiErrMsgOff) {
+            wikiText += `|errMsg=off\n`;
         }
         lyricsMultiVersions.forEach((version, index) => {
             if (version.lang) {
                 wikiText += `|${safeVersionNames[index]}lang=${version.lang}\n`;
             }
+            if (version.style) {
+                wikiText += `|${safeVersionNames[index]}style=${version.style}\n`;
+            }
         });
-        if (isColorsMultiLyrics) {
+        if (multiColorMode) {
             lyricsMultiVersions.forEach((version, index) => {
                 const versionName = safeVersionNames[index];
-                const explicitColorKeys = new Set([`${versionName}Colors`]);
-                if (index === 0) {
-                    explicitColorKeys.add('rColors');
-                    explicitColorKeys.add('traColors');
-                }
-                const hasExplicit = lyricsTemplateParams.some(param => explicitColorKeys.has(param.key));
-                if (!hasExplicit) {
-                    wikiText += `|${versionName}Colors=on\n`;
+                const aliasColorParam = index === 0
+                    ? emittedLyricsParams.find(param => param.key === 'rColors' || param.key === 'traColors')
+                    : null;
+                const aliasColorOn = !!(aliasColorParam && String(aliasColorParam.value || '').trim().toLowerCase() === 'on');
+                if (version.colors) {
+                    if (!aliasColorOn) {
+                        wikiText += `|${versionName}Colors=on\n`;
+                    }
+                } else if (aliasColorOn) {
+                    wikiText += `|${versionName}Colors=off\n`;
                 }
             });
         }
         wikiText += `|original=\n`;
         if (lyricsOriginal) {
-            if (useFurigana) {
+            if (lyricsUseFurigana) {
                 wikiText += `{{振假名|template=Photrans\n`;
                 wikiText += `|${formatPositionalParamValue(lyricsOriginal)}\n`;
                 wikiText += `}}\n`;
@@ -6991,22 +7528,40 @@ ${leadFirstParagraph}
         }
         lyricsMultiVersions.forEach((version, index) => {
             wikiText += `|${safeVersionNames[index]}=\n`;
-            const content = (version.content || '').trim();
+            const content = trimTrailingLyricsBlankLines(version.content || '');
             if (content) {
                 wikiText += `${content}\n`;
             }
         });
         wikiText += `}}\n`;
     } else {
+        const romaName = getRawLyricsValue('lyricsRomaName').trim();
+        const romaButtonEnabled = !!document.getElementById('lyricsRomaButtonEnabled')?.checked;
+        const romaButtonOmitPhotrans = !!document.getElementById('lyricsRomaButtonOmitPhotrans')?.checked;
+        if (isRomaLyrics && romaButtonEnabled) {
+            let romaButtonMarkup = '{{LyricsKai/Roma/button';
+            if (romaName) romaButtonMarkup += `|name=${romaName}`;
+            if (romaButtonOmitPhotrans) romaButtonMarkup += '|1=off';
+            romaButtonMarkup += '}}\n';
+            wikiText += romaButtonMarkup;
+        }
+        if (isRomaLyrics) {
+            if (document.getElementById('lyricsRomaFold')?.checked) {
+                emittedLyricsParams.push({ key: 'fold', value: 'on' });
+            }
+            if (romaName) {
+                emittedLyricsParams.push({ key: 'name', value: romaName });
+            }
+        }
         wikiText += `{{${lyricsTemplate}\n`;
 
-        lyricsTemplateParams.forEach(param => {
+        emittedLyricsParams.forEach(param => {
             wikiText += `|${param.key}=${param.value}\n`;
         });
 
         wikiText += `|original=\n`;
         if (lyricsOriginal) {
-            if (useFurigana) {
+            if (lyricsUseFurigana) {
                 wikiText += `{{振假名|template=Photrans\n`;
                 wikiText += `|${formatPositionalParamValue(lyricsOriginal)}\n`;
                 wikiText += `}}\n`;
@@ -7018,7 +7573,7 @@ ${leadFirstParagraph}
         if (lyricsTranslated) {
             wikiText += `${lyricsTranslated}\n`;
         }
-        if (lyricsTemplate === 'LyricsKai/Roma') {
+        if (isRomaLyrics) {
             wikiText += `|photrans=\n`;
             if (lyricsPhotrans) {
                 wikiText += `${lyricsPhotrans}\n`;
